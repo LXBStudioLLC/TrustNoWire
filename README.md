@@ -8,6 +8,33 @@ Built with Tauri 2 (Rust backend) and React, it runs as a lightweight desktop ap
 
 This source code is public so you can verify exactly what it does on your machine. A network monitor you can't audit is a network monitor you shouldn't trust.
 
+## Screenshots
+
+### Iron Man Theme
+| Expanded | Normal | Compact | Widget | Settings |
+|----------|--------|---------|--------|----------|
+| ![Expanded](screenshots/Trust_No_Wire_IRONMAN_THEME_EXPANDED_MODE.PNG) | ![Normal](screenshots/Trust_No_Wire_IRONMAN_THEME_NORMAL_MODE.PNG) | ![Compact](screenshots/Trust_No_Wire_IRONMAN_THEME_COMPACT_MODE.PNG) | ![Widget](screenshots/Trust_No_Wire_IRONMAN_THEME_WIDGET_MODE.PNG) | ![Settings](screenshots/Trust_No_Wire_IRONMAN_THEME_SETTINGS.PNG) |
+
+### Stealth Theme
+| Expanded | Normal | Compact | Widget | Settings |
+|----------|--------|---------|--------|----------|
+| ![Expanded](screenshots/Trust_No_Wire_STEALTH_THEME_EXPANDED_MODE.PNG) | ![Normal](screenshots/Trust_No_Wire_STEALTH_THEME_NORMAL_MODE.PNG) | ![Compact](screenshots/Trust_No_Wire_STEALTH_THEME_COMPACT_MODE.PNG) | ![Widget](screenshots/Trust_No_Wire_STEALTH_THEME_WIDGET_MODE.PNG) | ![Settings](screenshots/Trust_No_Wire_STEALTH_THEME_SETTINGS.PNG) |
+
+### Cyberpunk Theme
+| Expanded | Normal | Compact | Widget | Settings |
+|----------|--------|---------|--------|----------|
+| ![Expanded](screenshots/Trust_No_Wire_CYBERPUNK_THEME_EXPANDED_MODE.PNG) | ![Normal](screenshots/Trust_No_Wire_CYBERPUNK_THEME_NORMAL_MODE.PNG) | ![Compact](screenshots/Trust_No_Wire_CYBERPUNK_THEME_COMPACT_MODE.PNG) | ![Widget](screenshots/Trust_No_Wire_CYBERPUNK_THEME_WIDGET_MODE.PNG) | ![Settings](screenshots/Trust_No_Wire_CYBERPUNK_THEME_SETTINGS.PNG) |
+
+### Light Theme
+| Expanded | Normal | Compact | Widget | Settings |
+|----------|--------|---------|--------|----------|
+| ![Expanded](screenshots/Trust_No_Wire_LIGHT_THEME_EXPANDED_MODE.PNG) | ![Normal](screenshots/Trust_No_Wire_LIGHT_THEME_NORMAL_MODE.PNG) | ![Compact](screenshots/Trust_No_Wire_LIGHT_THEME_COMPACT_MODE.PNG) | ![Widget](screenshots/Trust_No_Wire_LIGHT_THEME_WIDGET_MODE.PNG) | ![Settings](screenshots/Trust_No_Wire_LIGHT_THEME_SETTINGS.PNG) |
+
+### Matrix Theme
+| Expanded | Normal | Compact | Widget | Settings |
+|----------|--------|---------|--------|----------|
+| ![Expanded](screenshots/Trust_No_Wire_MATRIX_THEME_EXPANDED_MODE.PNG) | ![Normal](screenshots/Trust_No_Wire_MATRIX_THEME_NORMAL_MODE.PNG) | ![Compact](screenshots/Trust_No_Wire_MATRIX_THEME_COMPACT_MODE.PNG) | ![Widget](screenshots/Trust_No_Wire_MATRIX_THEME_WIDGET_MODE.PNG) | ![Settings](screenshots/Trust_No_Wire_MATRIX_THEME_SETTINGS.PNG) |
+
 ## Features
 
 - **Live Connection Table** -- Every active TCP/UDP connection with process name, remote IP, port, protocol, country, and Authenticode signature verification
