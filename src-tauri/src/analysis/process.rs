@@ -1,5 +1,6 @@
 use crate::models::process_info::ProcessInfo;
 use sysinfo::{Pid, ProcessRefreshKind, System, UpdateKind};
+use std::os::windows::process::CommandExt;
 
 const KNOWN_SYSTEM: &[&str] = &[
     "svchost.exe", "services.exe", "lsass.exe", "csrss.exe", "wininit.exe",
@@ -86,6 +87,7 @@ fn get_service_binary_path(pid: u32) -> Option<String> {
                 pid
             ),
         ])
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .output()
         .ok()?;
 
@@ -207,6 +209,7 @@ pub fn batch_verify_signatures(processes: &[(u32, String)]) -> Vec<(u32, bool, S
             "-File",
         ])
         .arg(&script_path)
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .output();
 
     let _ = std::fs::remove_file(&script_path);
