@@ -1,0 +1,14 @@
+# Auto detect text files and normalize line endings
+* text=auto eol=lf
+
+# Windows-specific files keep CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.dll binary
+*.mmdb binary

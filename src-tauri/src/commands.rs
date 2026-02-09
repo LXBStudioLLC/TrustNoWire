@@ -1,0 +1,476 @@
+use std::collections::HashMap;
+use tauri::{AppHandle, State};
+
+use crate::analysis;
+use crate::capture;
+use crate::intel;
+use crate::models::connection::Connection;
+use crate::models::dns_entry::DnsEntry;
+use crate::models::process_info::ProcessInfo;
+use crate::state::AppState;
+
+#[tauri::command]
+pub fn get_connections(state: State<AppState>) -> Vec<Connection> {
+    state.connections.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn get_dns_log(state: State<AppState>) -> Vec<DnsEntry> {
+    state.dns_log.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn get_adapters() -> Vec<capture::npcap::AdapterInfo> {
+    capture::npcap::list_adapters()
+}
+
+#[tauri::command]
+pub fn start_capture(
+    adapter: String,
+    state: State<AppState>,
+    handle: AppHandle,
+) -> Result<String, String> {
+    let mut capturing = state.is_capturing.lock().unwrap();
+    if *capturing {
+        return Err("Capture already running".to_string());
+    }
+
+    // Reset stop flag
+    state
+        .stop_flag
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+
+    *capturing = true;
+    drop(capturing);
+
+    // Spawn capture thread
+    let _handle = capture::npcap::start_capture_loop(adapter.clone(), handle);
+
+    Ok(format!("Capture started on {}", adapter))
+}
+
+#[tauri::command]
+pub fn stop_capture(state: State<AppState>) -> Result<String, String> {
+    let mut capturing = state.is_capturing.lock().unwrap();
+    if !*capturing {
+        return Err("No capture running".to_string());
+    }
+
+    // Signal capture thread to stop
+    state
+        .stop_flag
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    *capturing = false;
+
+    Ok("Capture stopped".to_string())
+}
+
+#[tauri::command]
+pub fn get_app_status(state: State<AppState>) -> serde_json::Value {
+    let capturing = *state.is_capturing.lock().unwrap();
+    let conn_count = state.connections.lock().unwrap().len();
+    let dns_count = state.dns_log.lock().unwrap().len();
+
+    serde_json::json!({
+        "capturing": capturing,
+        "connectionCount": conn_count,
+        "dnsLogCount": dns_count,
+    })
+}
+
+#[tauri::command]
+pub fn set_vt_api_key(key: String, state: State<AppState>) -> String {
+    let trimmed = key.trim().to_string();
+    if trimmed.is_empty() {
+        *state.vt_api_key.lock().unwrap() = None;
+        "API key cleared".to_string()
+    } else {
+        *state.vt_api_key.lock().unwrap() = Some(trimmed);
+        "API key set".to_string()
+    }
+}
+
+#[tauri::command]
+pub fn get_vt_api_key(state: State<AppState>) -> String {
+    state
+        .vt_api_key
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn scan_vt(pid: u32, state: State<AppState>) -> Result<serde_json::Value, String> {
+    let api_key = state.vt_api_key.lock().unwrap().clone();
+    let key = api_key.ok_or("No VirusTotal API key set. Add one in Settings.")?;
+
+    // Look up binary path from process cache
+    let proc_cache = state.process_cache.lock().unwrap();
+    let proc_info = proc_cache.get(&pid).cloned();
+    drop(proc_cache);
+
+    let info = proc_info.ok_or("Process not found in cache")?;
+    let binary_path = info
+        .binary_path
+        .as_ref()
+        .ok_or("No binary path available for this process")?;
+
+    // Hash the file (check cache first)
+    let hash = {
+        let hash_cache = state.vt_hash_cache.lock().unwrap();
+        hash_cache.get(binary_path).cloned()
+    };
+
+    let hash = match hash {
+        Some(h) => h,
+        None => {
+            let h = intel::virustotal::hash_file(binary_path)
+                .ok_or("Failed to read binary file for hashing")?;
+            state
+                .vt_hash_cache
+                .lock()
+                .unwrap()
+                .insert(binary_path.clone(), h.clone());
+            h
+        }
+    };
+
+    // Check VT cache first
+    {
+        let vt_cache = state.vt_cache.lock().unwrap();
+        if let Some(cached) = vt_cache.get(&hash) {
+            return Ok(serde_json::json!({
+                "status": cached.status,
+                "detections": cached.detections,
+                "total": cached.total,
+                "hash": cached.hash,
+                "cached": true,
+            }));
+        }
+    }
+
+    // Query VT API (manual scan bypasses the auto-scan rate limiter)
+    let result = intel::virustotal::lookup_hash(&key, &hash);
+    let response = serde_json::json!({
+        "status": result.status,
+        "detections": result.detections,
+        "total": result.total,
+        "hash": result.hash,
+        "cached": false,
+    });
+
+    // Cache the result if definitive
+    if result.status != "pending" {
+        state
+            .vt_cache
+            .lock()
+            .unwrap()
+            .insert(hash, result);
+    }
+
+    Ok(response)
+}
+
+#[tauri::command]
+pub fn get_bandwidth(state: State<AppState>) -> serde_json::Value {
+    let bytes_in = state
+        .captured_bytes_in
+        .load(std::sync::atomic::Ordering::Relaxed);
+    let bytes_out = state
+        .captured_bytes_out
+        .load(std::sync::atomic::Ordering::Relaxed);
+
+    serde_json::json!({
+        "bytesIn": bytes_in,
+        "bytesOut": bytes_out,
+    })
+}
+
+// Called by the background refresh thread — not a Tauri command
+pub fn refresh_connections(state: &AppState) {
+    let raw_conns = capture::diff::get_os_connections();
+
+    // Snapshot DNS map (short lock)
+    let dns_map: HashMap<String, String> = state.dns_map.lock().unwrap().clone();
+
+    // Reverse DNS lookups for IPs not yet in the dns_map (max 5 per cycle to avoid blocking)
+    let ips_needing_lookup: Vec<String> = raw_conns
+        .iter()
+        .map(|r| r.remote_ip.clone())
+        .filter(|ip| !dns_map.contains_key(ip))
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .take(5)
+        .collect();
+
+    for ip_str in &ips_needing_lookup {
+        if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
+            match dns_lookup::lookup_addr(&ip) {
+                Ok(hostname) if hostname != *ip_str => {
+                    state
+                        .dns_map
+                        .lock()
+                        .unwrap()
+                        .insert(ip_str.clone(), hostname);
+                }
+                _ => {
+                    // Mark as attempted with empty string so we don't retry
+                    state
+                        .dns_map
+                        .lock()
+                        .unwrap()
+                        .insert(ip_str.clone(), String::new());
+                }
+            }
+        }
+    }
+
+    // Re-snapshot after reverse DNS lookups
+    let dns_map: HashMap<String, String> = state.dns_map.lock().unwrap().clone();
+
+    // Resolve process info for all PIDs, updating cache
+    let mut proc_cache = state.process_cache.lock().unwrap();
+    for raw in &raw_conns {
+        if !proc_cache.contains_key(&raw.pid) {
+            if let Some(info) = analysis::process::get_process_info(raw.pid) {
+                proc_cache.insert(raw.pid, info);
+            }
+        }
+    }
+    // Collect processes that need signature verification
+    let unchecked_sigs: Vec<(u32, String)> = proc_cache
+        .values()
+        .filter(|info| {
+            !info.signature_checked
+                && info.binary_path.is_some()
+                && !analysis::process::is_known_process(&info.name)
+        })
+        .map(|info| (info.pid, info.binary_path.clone().unwrap()))
+        .collect();
+
+    if !unchecked_sigs.is_empty() {
+        let results = analysis::process::batch_verify_signatures(&unchecked_sigs);
+        for (pid, is_signed, signer) in results {
+            if let Some(info) = proc_cache.get_mut(&pid) {
+                info.is_signed = is_signed;
+                info.signer = if signer.is_empty() {
+                    None
+                } else {
+                    Some(signer)
+                };
+                info.signature_checked = true;
+            }
+        }
+        // Mark any that weren't in results as checked (PowerShell couldn't read them)
+        for (pid, _) in &unchecked_sigs {
+            if let Some(info) = proc_cache.get_mut(pid) {
+                info.signature_checked = true;
+            }
+        }
+    }
+
+    let proc_snapshot: HashMap<u32, ProcessInfo> = proc_cache.clone();
+    drop(proc_cache);
+
+    // Geo lookup for uncached IPs
+    let geo_snapshot = {
+        let geo_cache = state.geo_cache.lock().unwrap();
+        let uncached: Vec<String> = raw_conns
+            .iter()
+            .map(|r| r.remote_ip.clone())
+            .filter(|ip| !geo_cache.contains_key(ip))
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+
+        if !uncached.is_empty() {
+            drop(geo_cache); // release lock before HTTP call
+            let results = intel::geoip::batch_lookup(&uncached);
+            let mut geo_cache = state.geo_cache.lock().unwrap();
+            for (ip, info) in results {
+                geo_cache.insert(ip, info);
+            }
+            geo_cache.clone()
+        } else {
+            geo_cache.clone()
+        }
+    };
+
+    // Snapshot existing connections for traffic data preservation
+    let existing: Vec<Connection> = state.connections.lock().unwrap().clone();
+    // Use `id` (not connection_key) — id uses raw protocol (TCP/UDP),
+    // connection_key uses display protocol (HTTPS/HTTP) which won't match
+    let existing_map: HashMap<String, &Connection> = existing
+        .iter()
+        .map(|c| (c.id.clone(), c))
+        .collect();
+
+    let now = chrono::Local::now().format("%H:%M:%S").to_string();
+
+    let mut new_conns: Vec<Connection> = Vec::with_capacity(raw_conns.len());
+
+    for raw in &raw_conns {
+        let proc_info = proc_snapshot.get(&raw.pid);
+        let proc_name = proc_info
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| format!("PID {}", raw.pid));
+
+        let icon = analysis::process::get_process_icon(&proc_name).to_string();
+
+        // Use DNS hostname if available, otherwise show the raw IP
+        let hostname = dns_map
+            .get(&raw.remote_ip)
+            .filter(|h| !h.is_empty())
+            .cloned()
+            .unwrap_or_else(|| raw.remote_ip.clone());
+
+        let proto_display = match raw.remote_port {
+            443 | 8443 => "HTTPS",
+            80 | 8080 => "HTTP",
+            _ if raw.protocol == "UDP" => "UDP",
+            _ => "TCP",
+        };
+
+        let conn_key = format!(
+            "{}:{}->{}:{}/{}",
+            raw.local_ip, raw.local_port, raw.remote_ip, raw.remote_port, raw.protocol
+        );
+
+        // Preserve traffic data from previous refresh cycle
+        let (bytes_in, bytes_out, first_seen, prev_source) =
+            if let Some(prev) = existing_map.get(&conn_key) {
+                (
+                    prev.bytes_in,
+                    prev.bytes_out,
+                    prev.first_seen.clone(),
+                    prev.source.clone(),
+                )
+            } else {
+                (0, 0, now.clone(), "os-table".to_string())
+            };
+
+        let mut conn = Connection {
+            id: conn_key,
+            protocol: proto_display.to_string(),
+            local_ip: raw.local_ip.clone(),
+            local_port: raw.local_port,
+            remote_ip: raw.remote_ip.clone(),
+            remote_port: raw.remote_port,
+            hostname,
+            process_name: proc_name,
+            pid: raw.pid,
+            icon,
+            country: geo_snapshot
+                .get(&raw.remote_ip)
+                .map(|g| g.country_code.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "\u{2014}".to_string()),
+            org: geo_snapshot
+                .get(&raw.remote_ip)
+                .map(|g| g.org.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "\u{2014}".to_string()),
+            asn: geo_snapshot
+                .get(&raw.remote_ip)
+                .map(|g| g.asn.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "\u{2014}".to_string()),
+            bytes_in,
+            bytes_out,
+            domain_age: "\u{2014}".to_string(),
+            infra: geo_snapshot
+                .get(&raw.remote_ip)
+                .map(|g| g.isp.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "\u{2014}".to_string()),
+            threat_flags: Vec::new(),
+            threat_score: 0,
+            signer: proc_info
+                .and_then(|p| p.signer.clone())
+                .unwrap_or_else(|| "\u{2014}".to_string()),
+            source: prev_source,
+            first_seen,
+            last_seen: now.clone(),
+            state: raw.state.clone(),
+            vt_status: "\u{2014}".to_string(),
+            vt_detections: 0,
+            vt_total: 0,
+        };
+
+        conn.threat_flags = analysis::threat::compute_threat_flags(&conn);
+        conn.threat_score = analysis::threat::compute_threat_score(&conn);
+
+        new_conns.push(conn);
+    }
+
+    // VirusTotal auto-scan for threat-flagged processes
+    let api_key = state.vt_api_key.lock().unwrap().clone();
+    if let Some(ref key) = api_key {
+        let vt_cache = state.vt_cache.lock().unwrap().clone();
+        let mut hash_cache = state.vt_hash_cache.lock().unwrap().clone();
+        let mut did_api_call = false;
+
+        for conn in &mut new_conns {
+            // Only scan connections with threat_score >= 30
+            if conn.threat_score < 30 {
+                continue;
+            }
+
+            let proc_info = proc_snapshot.get(&conn.pid);
+            let binary_path = proc_info.and_then(|p| p.binary_path.as_ref());
+
+            if let Some(path) = binary_path {
+                // Get or compute hash
+                let hash = if let Some(h) = hash_cache.get(path) {
+                    Some(h.clone())
+                } else if let Some(h) = intel::virustotal::hash_file(path) {
+                    hash_cache.insert(path.clone(), h.clone());
+                    Some(h)
+                } else {
+                    None
+                };
+
+                if let Some(ref hash) = hash {
+                    if let Some(cached) = vt_cache.get(hash) {
+                        // Use cached result
+                        conn.vt_status = cached.status.clone();
+                        conn.vt_detections = cached.detections;
+                        conn.vt_total = cached.total;
+                    } else if !did_api_call {
+                        // Check rate limit before making API call
+                        let mut limiter = state.vt_rate_limiter.lock().unwrap();
+                        if limiter.can_call() {
+                            limiter.record_call();
+                            drop(limiter);
+
+                            let result = intel::virustotal::lookup_hash(key, hash);
+                            conn.vt_status = result.status.clone();
+                            conn.vt_detections = result.detections;
+                            conn.vt_total = result.total;
+
+                            // Cache if we got a definitive result (not rate-limited)
+                            if result.status != "pending" {
+                                state
+                                    .vt_cache
+                                    .lock()
+                                    .unwrap()
+                                    .insert(hash.clone(), result);
+                            }
+                            did_api_call = true;
+                        } else {
+                            conn.vt_status = "pending".to_string();
+                        }
+                    } else {
+                        conn.vt_status = "pending".to_string();
+                    }
+                }
+            }
+        }
+
+        // Persist hash cache updates
+        *state.vt_hash_cache.lock().unwrap() = hash_cache;
+    }
+
+    *state.connections.lock().unwrap() = new_conns;
+}

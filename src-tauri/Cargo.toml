@@ -1,0 +1,58 @@
+[package]
+name = "trustnowire"
+version = "1.0.0"
+description = "Network monitoring and threat detection for Windows"
+authors = ["LXB Studio LLC"]
+license = "BSL-1.1"
+repository = "https://github.com/LXBStudioLLC/TrustNoWire"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "trustnowire_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["capture"]
+# Npcap SDK is installed at ~/npcap-sdk
+capture = ["pcap"]
+# Enable when MaxMind databases are available
+geoip = ["maxminddb"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-log = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+log = "0.4"
+env_logger = "0.11"
+chrono = "0.4"
+
+# Packet capture (requires Npcap SDK)
+pcap = { version = "2.0", optional = true }
+
+# System info (always available)
+sysinfo = "0.31"
+
+# GeoIP (requires MaxMind databases)
+maxminddb = { version = "0.24", optional = true }
+
+# Always-available network/intel deps
+ipnetwork = "0.20"
+dns-parser = "0.8"
+dns-lookup = "2"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_System_Threading",
+    "Win32_Security",
+] }
