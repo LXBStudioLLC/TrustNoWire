@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-shell";
 import { formatBytes } from "../utils/formatBytes";
 import logo from "../assets/logo-16.png";
 
@@ -257,7 +258,10 @@ export default function WidgetMode({
         <span style={{ fontSize: 7, letterSpacing: 1, color: `${theme.success}88`, flex: 1 }}>
           TRUST NO WIRE
         </span>
-        <span style={{ fontSize: 7, color: theme.textDim }}>v1.0</span>
+        <span
+          onClick={() => open("https://lxb-studio.com")}
+          style={{ fontSize: 7, color: theme.primary, cursor: "pointer" }}
+        >LXB</span>
       </div>
     </div>
   );

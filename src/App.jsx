@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { getCurrentWindow, LogicalSize, LogicalPosition } from "@tauri-apps/api/window";
 import { availableMonitors } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-shell";
 import { THEMES } from "./themes";
 import { getThreatScore } from "./utils/threatScore";
 import { useSettings } from "./hooks/useSettings";
@@ -346,7 +347,11 @@ export default function App() {
           <span style={{ fontSize: 9, letterSpacing: 1.5, color: `${theme.success}88` }}>TRUST NO WIRE</span>
         </div>
         <span style={{ fontSize: 9, letterSpacing: 1, color: theme.textDim }}>
-          TNW v1.0 &bull; {displayMode.toUpperCase()} &bull; {THEMES[themeName].name.toUpperCase()}
+          TNW v1.0 &bull; {displayMode.toUpperCase()} &bull;{" "}
+          <span
+            onClick={() => open("https://lxb-studio.com")}
+            style={{ color: theme.primary, cursor: "pointer", letterSpacing: 1 }}
+          >LXB STUDIO LLC</span>
         </span>
       </div>
     </div>
