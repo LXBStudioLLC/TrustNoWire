@@ -127,5 +127,5 @@ TrustNoWire is source-available under the [Business Source License 1.1](LICENSE.
 You can read, audit, and build the code for personal use. The license converts to MIT on 2030-02-09. See LICENSE.md for full terms.
 
 ## Author
-
-Built by [LXB Studio LLC](https://github.com/LXBStudioLLC)
+Win 10/11 exe/msi installers @ [TrustNoWire](https://trustnowire.com/)
+Built by [LXB Studio LLC](https://lxb-studio.com/)
