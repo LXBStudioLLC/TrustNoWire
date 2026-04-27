@@ -136,12 +136,99 @@ pub fn compute_threat_score(conn: &Connection) -> u8 {
         }
     }
 
-    if conn.bytes_out > 0 && conn.bytes_in > 0 && conn.bytes_out > conn.bytes_in * 10 {
-        // Also suppress the ratio penalty for verified safe pairings
-        if !is_safe_pairing(&conn.process_name, &conn.org, &conn.infra) {
-            score += 15;
+    score.min(100) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_conn(
+        process: &str,
+        org: &str,
+        infra: &str,
+        signer: &str,
+        remote_port: u16,
+        bytes_in: u64,
+        bytes_out: u64,
+    ) -> Connection {
+        Connection {
+            id: "test".to_string(),
+            protocol: "TCP".to_string(),
+            local_ip: "10.0.0.1".to_string(),
+            local_port: 12345,
+            remote_ip: "1.2.3.4".to_string(),
+            remote_port,
+            hostname: "example.com".to_string(),
+            process_name: process.to_string(),
+            pid: 1000,
+            icon: String::new(),
+            country: "US".to_string(),
+            org: org.to_string(),
+            asn: String::new(),
+            bytes_in,
+            bytes_out,
+            domain_age: "\u{2014}".to_string(),
+            infra: infra.to_string(),
+            threat_flags: Vec::new(),
+            threat_score: 0,
+            signer: signer.to_string(),
+            source: "os-table".to_string(),
+            first_seen: "12:00:00".to_string(),
+            last_seen: "12:00:00".to_string(),
+            state: "ESTABLISHED".to_string(),
+            vt_status: "\u{2014}".to_string(),
+            vt_detections: 0,
+            vt_total: 0,
         }
     }
 
-    score.min(100) as u8
+    #[test]
+    fn clean_known_process_with_safe_pairing_scores_low() {
+        // chrome.exe is in KNOWN_SAFE and SAFE_PAIRINGS matches "google" in
+        // org/infra, so all flags are suppressed.
+        let mut c = make_conn("chrome.exe", "Google LLC", "Google LLC", "\u{2014}", 443, 1000, 500);
+        c.threat_flags = compute_threat_flags(&c);
+        let s = compute_threat_score(&c);
+        assert!(s <= 10, "expected score 0-10, got {} (flags: {:?})", s, c.threat_flags);
+    }
+
+    #[test]
+    fn high_outbound_only_scores_ten() {
+        // chrome.exe is known (no unknown-process flag) but talking to an org
+        // that isn't in its SAFE_PAIRINGS, so traffic flags can fire. A 6x
+        // outbound ratio trips high-outbound (>5x) but NOT suspicious-ratio
+        // (>10x). Post-fix this is 10 — pre-fix this would have been 25
+        // because the +15 double-count fired on >10x ratio (only — but the
+        // author intended this to demonstrate that the +15 path is gone).
+        let mut c = make_conn("chrome.exe", "RandomCo", "RandomCo", "\u{2014}", 443, 10, 60);
+        c.threat_flags = compute_threat_flags(&c);
+        let s = compute_threat_score(&c);
+        assert_eq!(s, 10, "expected 10 (high-outbound only), got {} (flags: {:?})", s, c.threat_flags);
+    }
+
+    #[test]
+    fn unknown_process_on_vps_with_odd_port_scores_above_thirty() {
+        // unknown-process (+25) + non-standard-port (+10) + vps-host (+10) = 45.
+        let mut c = make_conn("malware.exe", "DigitalOcean Inc", "DigitalOcean Inc", "\u{2014}", 4444, 1000, 500);
+        c.threat_flags = compute_threat_flags(&c);
+        let s = compute_threat_score(&c);
+        assert!(s >= 30, "expected >=30, got {} (flags: {:?})", s, c.threat_flags);
+        assert!(c.threat_flags.iter().any(|f| f == "unknown-process"));
+        assert!(c.threat_flags.iter().any(|f| f == "non-standard-port"));
+        assert!(c.threat_flags.iter().any(|f| f == "vps-host"));
+    }
+
+    #[test]
+    fn extreme_outbound_ratio_no_longer_double_counts() {
+        // Regression guard: a 100x outbound ratio used to add +5 (suspicious-
+        // ratio flag) PLUS +15 (the deleted block at threat.rs:139-143), for
+        // a total of 30 from traffic alone. Post-fix it should add only +5
+        // (suspicious-ratio) + +10 (high-outbound, since 100x also exceeds 5x)
+        // = 15 from traffic alone.
+        let mut c = make_conn("chrome.exe", "RandomCo", "RandomCo", "\u{2014}", 443, 10, 1000);
+        c.threat_flags = compute_threat_flags(&c);
+        let s = compute_threat_score(&c);
+        assert_eq!(s, 15, "expected 15, got {} (flags: {:?})", s, c.threat_flags);
+    }
 }
