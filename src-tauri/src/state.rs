@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use crate::models::connection::Connection;
 use crate::models::dns_entry::DnsEntry;
 use crate::models::process_info::ProcessInfo;
-use crate::intel::geoip::GeoInfo;
+use crate::intel::geoip::{GeoInfo, GeoRateLimiter};
 use crate::intel::virustotal::{VtResult, VtRateLimiter};
 
 pub struct AppState {
@@ -33,6 +33,10 @@ pub struct AppState {
     pub vt_api_key: Mutex<Option<String>>,
     // Rate limiter for VT API calls
     pub vt_rate_limiter: Mutex<VtRateLimiter>,
+    // Geo lookup is OPT-IN. Default false; frontend syncs from localStorage.
+    pub geo_enabled: Mutex<bool>,
+    // Rolling-30-day rate limiter for the ipinfo.io free tier (50k/month).
+    pub geo_rate_limiter: Mutex<GeoRateLimiter>,
 }
 
 impl AppState {
@@ -53,6 +57,8 @@ impl AppState {
             vt_hash_cache: Mutex::new(HashMap::new()),
             vt_api_key: Mutex::new(None),
             vt_rate_limiter: Mutex::new(VtRateLimiter::new()),
+            geo_enabled: Mutex::new(false),
+            geo_rate_limiter: Mutex::new(GeoRateLimiter::new()),
         }
     }
 }

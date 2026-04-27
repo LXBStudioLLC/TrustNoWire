@@ -6,7 +6,7 @@ import logo from "../assets/logo-24.png";
 const VIRTUAL_KEYWORDS = ["wan miniport", "loopback", "pseudo", "teredo", "isatap", "6to4"];
 const isVirtual = (desc) => VIRTUAL_KEYWORDS.some(kw => (desc || "").toLowerCase().includes(kw));
 
-export default function SettingsDrawer({ theme, themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, onClose }) {
+export default function SettingsDrawer({ theme, themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled, onClose }) {
   const [adapters, setAdapters] = useState([]);
   const [selectedAdapter, setSelectedAdapter] = useState(() =>
     localStorage.getItem("tnw-adapter") || ""
@@ -414,6 +414,38 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
                   {vtKeyStatus}
                 </div>
               )}
+            </div>
+
+            {/* Geo Lookup — opt-in, third-party HTTPS to ipinfo.io */}
+            <div
+              onClick={() => setGeoEnabled(!geoEnabled)}
+              style={{
+                padding: "7px 10px", borderRadius: 3, cursor: "pointer",
+                border: `1px solid ${geoEnabled ? theme.warning + "50" : theme.borderDim}`,
+                background: geoEnabled ? `${theme.warning}08` : theme.primaryGhost,
+                display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8,
+              }}
+            >
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, color: theme.textBright, fontWeight: 600 }}>Enable geo lookup</div>
+                <div style={{ fontSize: 10, color: theme.textDim, lineHeight: 1.4, marginTop: 2 }}>
+                  When enabled, IPs you contact are sent to ipinfo.io over HTTPS to retrieve country, organization, and ASN information. This means a third party will see the list of remote IPs your machine connects to. Disable for full privacy. Default: off.
+                </div>
+              </div>
+              <div style={{
+                width: 32, height: 16, borderRadius: 8, position: "relative", flexShrink: 0,
+                background: geoEnabled ? `${theme.warning}30` : `${theme.text}10`,
+                border: `1px solid ${geoEnabled ? theme.warning + "50" : theme.textDim}`,
+                transition: "all 0.2s",
+              }}>
+                <div style={{
+                  width: 10, height: 10, borderRadius: "50%", position: "absolute", top: 2,
+                  left: geoEnabled ? 18 : 3,
+                  background: geoEnabled ? theme.warning : theme.textDim,
+                  transition: "all 0.2s",
+                  boxShadow: geoEnabled ? `0 0 6px ${theme.warning}` : "none",
+                }} />
+              </div>
             </div>
           </div>
         </div>

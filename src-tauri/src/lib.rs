@@ -93,6 +93,7 @@ pub fn run() {
             commands::set_vt_api_key,
             commands::get_vt_api_key,
             commands::scan_vt,
+            commands::set_geo_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

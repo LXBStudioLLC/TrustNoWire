@@ -16,6 +16,9 @@ export function useSettings() {
   const [notifications, setNotifications] = useState(() =>
     localStorage.getItem("tnw-notify") !== "false"
   );
+  const [geoEnabled, setGeoEnabled] = useState(() =>
+    localStorage.getItem("tnw-geo-enabled") === "true"
+  );
 
   useEffect(() => {
     localStorage.setItem("tnw-theme", themeName);
@@ -37,5 +40,9 @@ export function useSettings() {
     localStorage.setItem("tnw-notify", String(notifications));
   }, [notifications]);
 
-  return { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications };
+  useEffect(() => {
+    localStorage.setItem("tnw-geo-enabled", String(geoEnabled));
+  }, [geoEnabled]);
+
+  return { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled };
 }

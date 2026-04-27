@@ -79,6 +79,12 @@ pub fn get_app_status(state: State<AppState>) -> serde_json::Value {
 }
 
 #[tauri::command]
+pub fn set_geo_enabled(enabled: bool, state: State<AppState>) -> bool {
+    *state.geo_enabled.lock().unwrap() = enabled;
+    enabled
+}
+
+#[tauri::command]
 pub fn set_vt_api_key(key: String, state: State<AppState>) -> String {
     let trimmed = key.trim().to_string();
     if trimmed.is_empty() {
@@ -273,27 +279,36 @@ pub fn refresh_connections(state: &AppState) {
     let proc_snapshot: HashMap<u32, ProcessInfo> = proc_cache.clone();
     drop(proc_cache);
 
-    // Geo lookup for uncached IPs
+    // Geo lookup — OPT-IN. When disabled (the default), we still snapshot the
+    // existing cache so previously-enriched IPs keep their data, but we skip
+    // any new HTTPS calls.
+    let geo_enabled = *state.geo_enabled.lock().unwrap();
     let geo_snapshot = {
         let geo_cache = state.geo_cache.lock().unwrap();
-        let uncached: Vec<String> = raw_conns
-            .iter()
-            .map(|r| r.remote_ip.clone())
-            .filter(|ip| !geo_cache.contains_key(ip))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-
-        if !uncached.is_empty() {
-            drop(geo_cache); // release lock before HTTP call
-            let results = intel::geoip::batch_lookup(&uncached);
-            let mut geo_cache = state.geo_cache.lock().unwrap();
-            for (ip, info) in results {
-                geo_cache.insert(ip, info);
-            }
+        if !geo_enabled {
             geo_cache.clone()
         } else {
-            geo_cache.clone()
+            let uncached: Vec<String> = raw_conns
+                .iter()
+                .map(|r| r.remote_ip.clone())
+                .filter(|ip| !geo_cache.contains_key(ip))
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+
+            if !uncached.is_empty() {
+                drop(geo_cache); // release lock before HTTPS call
+                let mut limiter = state.geo_rate_limiter.lock().unwrap();
+                let results = intel::geoip::batch_lookup(&uncached, &mut limiter);
+                drop(limiter);
+                let mut geo_cache = state.geo_cache.lock().unwrap();
+                for (ip, info) in results {
+                    geo_cache.insert(ip, info);
+                }
+                geo_cache.clone()
+            } else {
+                geo_cache.clone()
+            }
         }
     };
 

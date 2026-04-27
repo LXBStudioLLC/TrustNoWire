@@ -29,7 +29,7 @@ import ScanLine from "./components/ScanLine";
 import CornerAccents from "./components/CornerAccents";
 
 export default function App() {
-  const { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications } = useSettings();
+  const { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled } = useSettings();
   const [activeTab, setActiveTab] = useState("connections");
   const [selectedConn, setSelectedConn] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -164,6 +164,15 @@ export default function App() {
     appWindow.setAlwaysOnTop(alwaysOnTop);
   }, [alwaysOnTop]);
 
+  // Sync geo-lookup toggle to backend on mount and on change.
+  // Backend defaults to disabled; this hook is the single source of truth
+  // for re-enabling on app restart from localStorage.
+  useEffect(() => {
+    invoke("set_geo_enabled", { enabled: !!geoEnabled }).catch(e => {
+      console.warn("set_geo_enabled failed:", e);
+    });
+  }, [geoEnabled]);
+
   const totalIn = bwTotals.in;
   const totalOut = bwTotals.out;
   const procCount = new Set(connections.map(c => c.process)).size;
@@ -196,6 +205,8 @@ export default function App() {
             setAlwaysOnTop={setAlwaysOnTop}
             notifications={notifications}
             setNotifications={setNotifications}
+            geoEnabled={geoEnabled}
+            setGeoEnabled={setGeoEnabled}
             onClose={() => setShowSettings(false)}
           />
         )}
