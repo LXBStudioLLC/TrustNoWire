@@ -52,35 +52,41 @@ export default function ConnectionRow({ conn, displayMode, theme, trusted, onCli
         onMouseEnter={e => e.currentTarget.style.background = theme.primaryGhost}
         onMouseLeave={e => e.currentTarget.style.background = isThreat && threat >= 60 ? `${theme.danger}06` : "transparent"}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 15 }}>{conn.icon}</span>
-            <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4, gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 15, flexShrink: 0 }}>{conn.icon}</span>
+            <div style={{ minWidth: 0, overflow: "hidden" }}>
               <span style={{ fontSize: 13, fontWeight: isThreat ? 700 : 400, color: isThreat ? theme.danger : trusted ? theme.success : theme.textBright }}>
                 {trusted && "\u2714 "}{conn.process}
               </span>
-              <span style={{ fontSize: 10, color: theme.textDim, marginLeft: 6 }}>PID {conn.pid}</span>
+              <span style={{ fontSize: 10, color: theme.textDim, marginLeft: 6 }}>
+                PID {conn.pid} &bull; {conn.proto} :{conn.port}
+              </span>
             </div>
           </div>
           <ThreatMeter score={trusted ? 0 : threat} theme={theme} />
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 4, marginLeft: 24 }}>
-          <div>
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr)",
+          gap: 8, marginLeft: 24,
+        }}>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 9, color: theme.textDim, letterSpacing: 1 }}>DESTINATION</div>
-            <div style={{ fontSize: 11, color: theme.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <div title={conn.hostname} style={{ fontSize: 11, color: theme.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {conn.hostname}
             </div>
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 9, color: theme.textDim, letterSpacing: 1 }}>ORG / COUNTRY</div>
-            <div style={{ fontSize: 11, color: c?.trust === "low" ? theme.danger : theme.text }}>
+            <div title={conn.org} style={{ fontSize: 11, color: c?.trust === "low" ? theme.danger : theme.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {c?.flag} {conn.org}
             </div>
           </div>
-          <div>
+          <div style={{ minWidth: 0, textAlign: "right" }}>
             <div style={{ fontSize: 9, color: theme.textDim, letterSpacing: 1 }}>TRAFFIC</div>
             {hasTraffic ? (
-              <div style={{ fontSize: 11 }}>
+              <div style={{ fontSize: 11, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                 <span style={{ color: theme.primary }}>{"\u2193"}{formatBytes(conn.bytesIn)}</span>
                 {" "}
                 <span style={{ color: theme.accent }}>{"\u2191"}{formatBytes(conn.bytesOut)}</span>
@@ -88,12 +94,6 @@ export default function ConnectionRow({ conn, displayMode, theme, trusted, onCli
             ) : (
               <div style={{ fontSize: 10, color: theme.textDim }}>{"\u2014"}</div>
             )}
-          </div>
-          <div>
-            <div style={{ fontSize: 9, color: theme.textDim, letterSpacing: 1 }}>INFRA / PORT</div>
-            <div style={{ fontSize: 11, color: conn.infra === "VPS" ? theme.warning : theme.text }}>
-              {conn.infra} &bull; :{conn.port}
-            </div>
           </div>
         </div>
         {!trusted && conn.flags.length > 0 && (
