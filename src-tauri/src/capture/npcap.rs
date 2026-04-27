@@ -253,8 +253,12 @@ fn process_packet(data: &[u8], state: &AppState, local_addrs: &[String]) {
     // DNS parsing (UDP port 53)
     if pkt.protocol == 17 && (pkt.src_port == 53 || pkt.dst_port == 53) && pkt.transport.len() > 8 {
         let dns_payload = &pkt.transport[8..];
+        // Snapshot connections briefly so dns.rs can attempt process
+        // attribution against any UDP/53 entry (today the OS table is
+        // TCP-only, so this is plumbing for v1.1 — see dns.rs comment).
+        let conns_snapshot = state.connections.lock().unwrap().clone();
         let mut dns_map = state.dns_map.lock().unwrap();
-        if let Some(entry) = dns::parse_dns_packet(dns_payload, &mut dns_map) {
+        if let Some(entry) = dns::parse_dns_packet(dns_payload, &mut dns_map, &conns_snapshot) {
             let mut dns_log = state.dns_log.lock().unwrap();
             if dns_log.len() >= 500 {
                 dns_log.remove(0);
