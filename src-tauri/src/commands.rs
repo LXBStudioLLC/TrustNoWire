@@ -319,14 +319,19 @@ pub fn refresh_connections(state: &AppState) {
         }
     };
 
-    // Snapshot existing connections for traffic data preservation
+    // Snapshot existing connections for first_seen preservation only — bytes
+    // now come from state.traffic_counters (decoupled from this Vec so the
+    // wholesale replace below can't drop in-flight increments from the
+    // capture thread).
     let existing: Vec<Connection> = state.connections.lock().unwrap().clone();
-    // Use `id` (not connection_key) — id uses raw protocol (TCP/UDP),
-    // connection_key uses display protocol (HTTPS/HTTP) which won't match
     let existing_map: HashMap<String, &Connection> = existing
         .iter()
         .map(|c| (c.id.clone(), c))
         .collect();
+
+    // Snapshot per-connection traffic counters under a brief lock.
+    let traffic_snapshot: HashMap<String, (u64, u64)> =
+        state.traffic_counters.lock().unwrap().clone();
 
     let now = chrono::Local::now().format("%H:%M:%S").to_string();
 
@@ -359,18 +364,22 @@ pub fn refresh_connections(state: &AppState) {
             raw.local_ip, raw.local_port, raw.remote_ip, raw.remote_port, raw.protocol
         );
 
-        // Preserve traffic data from previous refresh cycle
-        let (bytes_in, bytes_out, first_seen, prev_source) =
-            if let Some(prev) = existing_map.get(&conn_key) {
-                (
-                    prev.bytes_in,
-                    prev.bytes_out,
-                    prev.first_seen.clone(),
-                    prev.source.clone(),
-                )
-            } else {
-                (0, 0, now.clone(), "os-table".to_string())
-            };
+        // Bytes from the dedicated traffic-counter map (capture-thread-owned).
+        // Source is "npcap" iff we have any counter entry for this conn —
+        // i.e., we've actually seen its packets on the wire.
+        let (bytes_in, bytes_out) = traffic_snapshot
+            .get(&conn_key)
+            .copied()
+            .unwrap_or((0, 0));
+        let prev_source = if traffic_snapshot.contains_key(&conn_key) {
+            "npcap".to_string()
+        } else {
+            "os-table".to_string()
+        };
+        let first_seen = existing_map
+            .get(&conn_key)
+            .map(|c| c.first_seen.clone())
+            .unwrap_or_else(|| now.clone());
 
         let mut conn = Connection {
             id: conn_key,
@@ -492,6 +501,17 @@ pub fn refresh_connections(state: &AppState) {
 
         // Persist hash cache updates
         *state.vt_hash_cache.lock().unwrap() = hash_cache;
+    }
+
+    // Evict traffic-counter entries for connections no longer in the OS
+    // table. Keeping them around would leak memory across long sessions
+    // and let the capture thread accumulate bytes for connections the
+    // user has already moved on from.
+    {
+        let live_keys: std::collections::HashSet<&str> =
+            new_conns.iter().map(|c| c.id.as_str()).collect();
+        let mut counters = state.traffic_counters.lock().unwrap();
+        counters.retain(|k, _| live_keys.contains(k.as_str()));
     }
 
     *state.connections.lock().unwrap() = new_conns;

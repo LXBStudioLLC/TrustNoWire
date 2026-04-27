@@ -37,6 +37,11 @@ pub struct AppState {
     pub geo_enabled: Mutex<bool>,
     // Rolling-30-day rate limiter for the ipinfo.io free tier (50k/month).
     pub geo_rate_limiter: Mutex<GeoRateLimiter>,
+    // Per-connection byte counters keyed by the same id as Connection.id
+    // (local_ip:local_port->remote_ip:remote_port/PROTO). The capture thread
+    // writes here directly; refresh snapshots and merges into Connection
+    // structs. Decoupled from `connections` so Vec rebuilds don't drop bytes.
+    pub traffic_counters: Mutex<HashMap<String, (u64, u64)>>,
 }
 
 impl AppState {
@@ -59,6 +64,7 @@ impl AppState {
             vt_rate_limiter: Mutex::new(VtRateLimiter::new()),
             geo_enabled: Mutex::new(false),
             geo_rate_limiter: Mutex::new(GeoRateLimiter::new()),
+            traffic_counters: Mutex::new(HashMap::new()),
         }
     }
 }

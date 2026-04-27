@@ -263,28 +263,29 @@ fn process_packet(data: &[u8], state: &AppState, local_addrs: &[String]) {
         }
     }
 
-    // Update per-connection traffic counters (IPv4 only for now — OS table is IPv4)
-    if ethertype == 0x0800 {
-        let mut conns = state.connections.lock().unwrap();
-        for conn in conns.iter_mut() {
-            if conn.local_ip == pkt.src_ip
-                && conn.local_port == pkt.src_port
-                && conn.remote_ip == pkt.dst_ip
-                && conn.remote_port == pkt.dst_port
-            {
-                conn.bytes_out += pkt.payload_size;
-                conn.source = "npcap".to_string();
-                return;
-            }
-            if conn.remote_ip == pkt.src_ip
-                && conn.remote_port == pkt.src_port
-                && conn.local_ip == pkt.dst_ip
-                && conn.local_port == pkt.dst_port
-            {
-                conn.bytes_in += pkt.payload_size;
-                conn.source = "npcap".to_string();
-                return;
-            }
+    // Update per-connection traffic counters in state.traffic_counters,
+    // keyed identically to Connection.id. The lock is held only for the
+    // single hashmap operation, so refresh-thread Vec rebuilds cannot
+    // race with the capture thread's per-packet accounting.
+    if pkt.protocol == 6 || pkt.protocol == 17 {
+        let proto_str = if pkt.protocol == 6 { "TCP" } else { "UDP" };
+        let mut counters = state.traffic_counters.lock().unwrap();
+        if dst_is_local {
+            // Inbound: local=dst, remote=src
+            let key = format!(
+                "{}:{}->{}:{}/{}",
+                pkt.dst_ip, pkt.dst_port, pkt.src_ip, pkt.src_port, proto_str
+            );
+            counters.entry(key).or_insert((0, 0)).0 += pkt.payload_size;
+        } else if src_is_local {
+            // Outbound: local=src, remote=dst
+            let key = format!(
+                "{}:{}->{}:{}/{}",
+                pkt.src_ip, pkt.src_port, pkt.dst_ip, pkt.dst_port, proto_str
+            );
+            counters.entry(key).or_insert((0, 0)).1 += pkt.payload_size;
         }
+        // Neither side local (broadcast/multicast/promiscuous) — bandwidth
+        // already accounted, no per-connection attribution.
     }
 }
