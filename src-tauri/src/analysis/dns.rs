@@ -1,10 +1,10 @@
 use crate::models::connection::Connection;
 use crate::models::dns_entry::DnsEntry;
-use std::collections::HashMap;
+use lru::LruCache;
 
 pub fn parse_dns_packet(
     udp_payload: &[u8],
-    dns_map: &mut HashMap<String, String>,
+    dns_map: &mut LruCache<String, String>,
     connections: &[Connection],
 ) -> Option<DnsEntry> {
     let packet = dns_parser::Packet::parse(udp_payload).ok()?;
@@ -22,12 +22,12 @@ pub fn parse_dns_packet(
         match &answer.data {
             dns_parser::RData::A(a) => {
                 let ip = a.0.to_string();
-                dns_map.insert(ip.clone(), domain.clone());
+                dns_map.put(ip.clone(), domain.clone());
                 response_ips.push(ip);
             }
             dns_parser::RData::AAAA(aaaa) => {
                 let ip = aaaa.0.to_string();
-                dns_map.insert(ip.clone(), domain.clone());
+                dns_map.put(ip.clone(), domain.clone());
                 response_ips.push(ip);
             }
             _ => {}

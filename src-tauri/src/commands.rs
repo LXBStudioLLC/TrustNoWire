@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, State};
 use tauri_plugin_store::StoreExt;
 
@@ -129,9 +130,11 @@ pub fn scan_vt(pid: u32, state: State<AppState>) -> Result<serde_json::Value, St
         .as_ref()
         .ok_or("No binary path available for this process")?;
 
-    // Hash the file (check cache first)
+    // Hash the file (check cache first). LruCache::get takes &mut self
+    // because it promotes the entry in LRU order — that's the desired
+    // behaviour here, so we bind the guard mutably.
     let hash = {
-        let hash_cache = state.vt_hash_cache.lock().unwrap();
+        let mut hash_cache = state.vt_hash_cache.lock().unwrap();
         hash_cache.get(binary_path).cloned()
     };
 
@@ -144,14 +147,14 @@ pub fn scan_vt(pid: u32, state: State<AppState>) -> Result<serde_json::Value, St
                 .vt_hash_cache
                 .lock()
                 .unwrap()
-                .insert(binary_path.clone(), h.clone());
+                .put(binary_path.clone(), h.clone());
             h
         }
     };
 
     // Check VT cache first
     {
-        let vt_cache = state.vt_cache.lock().unwrap();
+        let mut vt_cache = state.vt_cache.lock().unwrap();
         if let Some(cached) = vt_cache.get(&hash) {
             return Ok(serde_json::json!({
                 "status": cached.status,
@@ -179,7 +182,7 @@ pub fn scan_vt(pid: u32, state: State<AppState>) -> Result<serde_json::Value, St
             .vt_cache
             .lock()
             .unwrap()
-            .insert(hash, result);
+            .put(hash, result);
     }
 
     Ok(response)
@@ -204,8 +207,15 @@ pub fn get_bandwidth(state: State<AppState>) -> serde_json::Value {
 pub fn refresh_connections(state: &AppState) {
     let raw_conns = capture::diff::get_os_connections();
 
-    // Snapshot DNS map (short lock)
-    let dns_map: HashMap<String, String> = state.dns_map.lock().unwrap().clone();
+    // Snapshot DNS map into a plain HashMap so downstream reads don't
+    // perturb LRU order on the shared cache.
+    let dns_map: HashMap<String, String> = state
+        .dns_map
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
 
     // Reverse DNS lookups for IPs not yet in the dns_map (max 5 per cycle to avoid blocking)
     let ips_needing_lookup: Vec<String> = raw_conns
@@ -225,7 +235,7 @@ pub fn refresh_connections(state: &AppState) {
                         .dns_map
                         .lock()
                         .unwrap()
-                        .insert(ip_str.clone(), hostname);
+                        .put(ip_str.clone(), hostname);
                 }
                 _ => {
                     // Mark as attempted with empty string so we don't retry
@@ -233,14 +243,46 @@ pub fn refresh_connections(state: &AppState) {
                         .dns_map
                         .lock()
                         .unwrap()
-                        .insert(ip_str.clone(), String::new());
+                        .put(ip_str.clone(), String::new());
                 }
             }
         }
     }
 
     // Re-snapshot after reverse DNS lookups
-    let dns_map: HashMap<String, String> = state.dns_map.lock().unwrap().clone();
+    let dns_map: HashMap<String, String> = state
+        .dns_map
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+
+    // Process cache eviction: drop entries older than 5 min, and drop
+    // entries whose PID is no longer in the OS connection table (the
+    // cheap "alive-or-not" check the spec asks for). Catches process
+    // exit; does not catch PID reuse with name change within the TTL —
+    // a stronger guarantee would need a per-cycle sysinfo refresh of
+    // all cached PIDs and a name-stability comparison, deferred.
+    let now_t = Instant::now();
+    let live_pids: std::collections::HashSet<u32> =
+        raw_conns.iter().map(|r| r.pid).collect();
+    {
+        let mut proc_cache = state.process_cache.lock().unwrap();
+        let mut times = state.process_cache_inserted.lock().unwrap();
+        let stale: Vec<u32> = times
+            .iter()
+            .filter(|(pid, when)| {
+                now_t.duration_since(**when) >= Duration::from_secs(300)
+                    || !live_pids.contains(pid)
+            })
+            .map(|(pid, _)| *pid)
+            .collect();
+        for pid in stale {
+            proc_cache.remove(&pid);
+            times.remove(&pid);
+        }
+    }
 
     // Resolve process info for all PIDs, updating cache
     let mut proc_cache = state.process_cache.lock().unwrap();
@@ -248,6 +290,11 @@ pub fn refresh_connections(state: &AppState) {
         if !proc_cache.contains_key(&raw.pid) {
             if let Some(info) = analysis::process::get_process_info(raw.pid) {
                 proc_cache.insert(raw.pid, info);
+                state
+                    .process_cache_inserted
+                    .lock()
+                    .unwrap()
+                    .insert(raw.pid, Instant::now());
             }
         }
     }
@@ -290,15 +337,15 @@ pub fn refresh_connections(state: &AppState) {
     // existing cache so previously-enriched IPs keep their data, but we skip
     // any new HTTPS calls.
     let geo_enabled = *state.geo_enabled.lock().unwrap();
-    let geo_snapshot = {
+    let geo_snapshot: HashMap<String, intel::geoip::GeoInfo> = {
         let geo_cache = state.geo_cache.lock().unwrap();
         if !geo_enabled {
-            geo_cache.clone()
+            geo_cache.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         } else {
             let uncached: Vec<String> = raw_conns
                 .iter()
                 .map(|r| r.remote_ip.clone())
-                .filter(|ip| !geo_cache.contains_key(ip))
+                .filter(|ip| !geo_cache.contains(ip))
                 .collect::<std::collections::HashSet<_>>()
                 .into_iter()
                 .collect();
@@ -310,11 +357,11 @@ pub fn refresh_connections(state: &AppState) {
                 drop(limiter);
                 let mut geo_cache = state.geo_cache.lock().unwrap();
                 for (ip, info) in results {
-                    geo_cache.insert(ip, info);
+                    geo_cache.put(ip, info);
                 }
-                geo_cache.clone()
+                geo_cache.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
             } else {
-                geo_cache.clone()
+                geo_cache.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
             }
         }
     };
@@ -435,11 +482,27 @@ pub fn refresh_connections(state: &AppState) {
         new_conns.push(conn);
     }
 
-    // VirusTotal auto-scan for threat-flagged processes
+    // VirusTotal auto-scan for threat-flagged processes.
+    // Snapshot LRU caches into plain HashMaps for read access (so the
+    // local snapshot's LRU order can't be perturbed by gets here, and
+    // we can do conditional .insert into the local clone). New entries
+    // are written back to the central LRU caches via .put() at the end.
     let api_key = state.vt_api_key.lock().unwrap().clone();
     if let Some(ref key) = api_key {
-        let vt_cache = state.vt_cache.lock().unwrap().clone();
-        let mut hash_cache = state.vt_hash_cache.lock().unwrap().clone();
+        let vt_cache: HashMap<String, intel::virustotal::VtResult> = state
+            .vt_cache
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut hash_cache: HashMap<String, String> = state
+            .vt_hash_cache
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         let mut did_api_call = false;
 
         for conn in &mut new_conns {
@@ -486,7 +549,7 @@ pub fn refresh_connections(state: &AppState) {
                                     .vt_cache
                                     .lock()
                                     .unwrap()
-                                    .insert(hash.clone(), result);
+                                    .put(hash.clone(), result);
                             }
                             did_api_call = true;
                         } else {
@@ -499,8 +562,12 @@ pub fn refresh_connections(state: &AppState) {
             }
         }
 
-        // Persist hash cache updates
-        *state.vt_hash_cache.lock().unwrap() = hash_cache;
+        // Persist hash cache updates back into the central LRU cache.
+        // .put() respects the cap and updates LRU order on each entry.
+        let mut central = state.vt_hash_cache.lock().unwrap();
+        for (k, v) in hash_cache {
+            central.put(k, v);
+        }
     }
 
     // Recompute threat score for any connection VT flagged as malicious.
