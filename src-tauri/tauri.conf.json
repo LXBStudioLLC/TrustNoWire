@@ -41,7 +41,8 @@
       "nsis": {
         "installerIcon": "icons/icon.ico",
         "headerImage": "icons/icon.ico"
-      }
+      },
+      "signCommand": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\stunt\\lxb-tools\\Sign-LxbFile.ps1 -FilePath \"%1\" -ProductName TrustNoWire -ProductUrl https://lxb-studio.com"
     }
   }
 }
