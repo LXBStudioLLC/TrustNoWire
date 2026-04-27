@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use tauri::{AppHandle, State};
+use tauri_plugin_store::StoreExt;
 
 use crate::analysis;
 use crate::capture;
@@ -85,25 +86,31 @@ pub fn set_geo_enabled(enabled: bool, state: State<AppState>) -> bool {
 }
 
 #[tauri::command]
-pub fn set_vt_api_key(key: String, state: State<AppState>) -> String {
+pub fn set_vt_api_key(
+    key: String,
+    app: AppHandle,
+    state: State<AppState>,
+) -> Result<String, String> {
     let trimmed = key.trim().to_string();
+    let store = app.store(crate::SECRETS_STORE).map_err(|e| e.to_string())?;
     if trimmed.is_empty() {
         *state.vt_api_key.lock().unwrap() = None;
-        "API key cleared".to_string()
+        store.delete(crate::VT_KEY_FIELD);
+        store.save().map_err(|e| e.to_string())?;
+        Ok("API key cleared".to_string())
     } else {
-        *state.vt_api_key.lock().unwrap() = Some(trimmed);
-        "API key set".to_string()
+        *state.vt_api_key.lock().unwrap() = Some(trimmed.clone());
+        store.set(crate::VT_KEY_FIELD, serde_json::Value::String(trimmed));
+        store.save().map_err(|e| e.to_string())?;
+        Ok("API key set".to_string())
     }
 }
 
+// Returns whether a key is currently stored — never returns the key itself.
 #[tauri::command]
-pub fn get_vt_api_key(state: State<AppState>) -> String {
-    state
-        .vt_api_key
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap_or_default()
+pub fn get_vt_api_key(state: State<AppState>) -> serde_json::Value {
+    let present = state.vt_api_key.lock().unwrap().is_some();
+    serde_json::json!({ "keyPresent": present })
 }
 
 #[tauri::command]

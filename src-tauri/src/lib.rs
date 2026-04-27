@@ -9,14 +9,32 @@ use std::time::Duration;
 use tauri::Manager;
 use tauri::tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri_plugin_store::StoreExt;
+
+// Path under %APPDATA%/<bundle-id>/ for persisted secrets.
+pub const SECRETS_STORE: &str = "secrets.json";
+pub const VT_KEY_FIELD: &str = "vt_api_key";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
         .setup(|app| {
             // Initialize app state
             app.manage(state::AppState::new());
+
+            // Load persisted VT API key from %APPDATA%/<bundle-id>/secrets.json
+            // into state.vt_api_key. Failures here are non-fatal — the user
+            // can re-enter the key in Settings.
+            if let Ok(store) = app.store(SECRETS_STORE) {
+                if let Some(serde_json::Value::String(key)) = store.get(VT_KEY_FIELD) {
+                    if !key.is_empty() {
+                        let app_state = app.state::<state::AppState>();
+                        *app_state.vt_api_key.lock().unwrap() = Some(key);
+                    }
+                }
+            }
 
             // System tray with tooltip and right-click menu
             let show_item = MenuItem::with_id(app, "show", "Show TrustNoWire", true, None::<&str>)?;

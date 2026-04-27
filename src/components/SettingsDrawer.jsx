@@ -15,6 +15,7 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
   const [captureStatus, setCaptureStatus] = useState("");
   const [vtApiKey, setVtApiKey] = useState("");
   const [vtKeyStatus, setVtKeyStatus] = useState("");
+  const [haveVtKey, setHaveVtKey] = useState(false);
 
   const selectAdapter = (name) => {
     setSelectedAdapter(name);
@@ -47,9 +48,9 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
       setCapturing(status.capturing);
     }).catch(() => {});
 
-    // Load saved VT API key
-    invoke("get_vt_api_key").then(key => {
-      if (key) setVtApiKey(key);
+    // Check whether a VT key is persisted — never fetch the key itself
+    invoke("get_vt_api_key").then(r => {
+      setHaveVtKey(!!r?.keyPresent);
     }).catch(() => {});
   }, []);
 
@@ -360,22 +361,25 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
               </div>
             </div>
 
-            {/* VirusTotal API Key */}
+            {/* VirusTotal API Key — boolean-only status (key never returned to JS) */}
             <div style={{
               padding: "7px 10px", borderRadius: 3,
-              border: `1px solid ${vtApiKey ? theme.success + "50" : theme.borderDim}`,
-              background: vtApiKey ? `${theme.success}08` : theme.primaryGhost,
+              border: `1px solid ${haveVtKey ? theme.success + "50" : theme.borderDim}`,
+              background: haveVtKey ? `${theme.success}08` : theme.primaryGhost,
             }}>
               <div style={{ fontSize: 12, color: theme.textBright, fontWeight: 600, marginBottom: 2 }}>
                 VirusTotal Auto-Scan
               </div>
               <div style={{ fontSize: 10, color: theme.textDim, marginBottom: 6 }}>
-                Auto-scans threat-flagged processes against 70+ AV engines (free API key from virustotal.com)
+                Auto-scans threat-flagged processes against 70+ AV engines (free API key from virustotal.com).{" "}
+                {haveVtKey
+                  ? <span style={{ color: theme.success, fontWeight: 700 }}>Key saved.</span>
+                  : <span style={{ color: theme.textDim }}>No key.</span>}
               </div>
               <div style={{ display: "flex", gap: 4 }}>
                 <input
                   type="password"
-                  placeholder="Paste VT API key..."
+                  placeholder={haveVtKey ? "********  (saved — type to replace)" : "Paste VT API key..."}
                   value={vtApiKey}
                   onChange={(e) => setVtApiKey(e.target.value)}
                   style={{
@@ -387,26 +391,57 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
                   }}
                 />
                 <button
+                  disabled={!vtApiKey}
                   onClick={async () => {
                     try {
-                      const msg = await invoke("set_vt_api_key", { key: vtApiKey });
-                      setVtKeyStatus(vtApiKey ? "Key saved" : "Key cleared");
+                      await invoke("set_vt_api_key", { key: vtApiKey });
+                      setHaveVtKey(true);
+                      setVtApiKey("");
+                      setVtKeyStatus("Key saved");
                       setTimeout(() => setVtKeyStatus(""), 3000);
                     } catch (e) {
-                      setVtKeyStatus("Failed to save");
+                      setVtKeyStatus(typeof e === "string" ? e : "Failed to save");
                       setTimeout(() => setVtKeyStatus(""), 3000);
                     }
                   }}
                   style={{
-                    padding: "4px 10px", borderRadius: 3, cursor: "pointer",
+                    padding: "4px 10px", borderRadius: 3, cursor: vtApiKey ? "pointer" : "not-allowed",
                     fontFamily: "inherit", fontSize: 10, fontWeight: 700, letterSpacing: 1,
                     border: `1px solid ${theme.success}50`,
                     background: `${theme.success}15`,
                     color: theme.success,
+                    opacity: vtApiKey ? 1 : 0.5,
                     transition: "all 0.2s",
                   }}
                 >
                   SAVE
+                </button>
+                <button
+                  disabled={!haveVtKey}
+                  onClick={async () => {
+                    try {
+                      await invoke("set_vt_api_key", { key: "" });
+                      setHaveVtKey(false);
+                      setVtApiKey("");
+                      setVtKeyStatus("Key cleared");
+                      setTimeout(() => setVtKeyStatus(""), 3000);
+                    } catch (e) {
+                      setVtKeyStatus(typeof e === "string" ? e : "Failed to clear");
+                      setTimeout(() => setVtKeyStatus(""), 3000);
+                    }
+                  }}
+                  title="Remove the saved VirusTotal API key"
+                  style={{
+                    padding: "4px 10px", borderRadius: 3, cursor: haveVtKey ? "pointer" : "not-allowed",
+                    fontFamily: "inherit", fontSize: 10, fontWeight: 700, letterSpacing: 1,
+                    border: `1px solid ${theme.danger}50`,
+                    background: `${theme.danger}15`,
+                    color: theme.danger,
+                    opacity: haveVtKey ? 1 : 0.5,
+                    transition: "all 0.2s",
+                  }}
+                >
+                  CLEAR
                 </button>
               </div>
               {vtKeyStatus && (
