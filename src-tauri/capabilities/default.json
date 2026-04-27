@@ -17,6 +17,11 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-show",
     "core:window:allow-hide",
-    "shell:allow-open"
+    {
+      "identifier": "shell:allow-open",
+      "allow": [
+        { "url": "https://lxb-studio.com" }
+      ]
+    }
   ]
 }
