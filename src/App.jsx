@@ -257,6 +257,8 @@ export default function App() {
           setAlwaysOnTop={setAlwaysOnTop}
           notifications={notifications}
           setNotifications={setNotifications}
+          geoEnabled={geoEnabled}
+          setGeoEnabled={setGeoEnabled}
           onClose={() => setShowSettings(false)}
         />
       )}
