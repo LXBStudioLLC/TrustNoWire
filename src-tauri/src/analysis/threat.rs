@@ -124,6 +124,7 @@ pub fn compute_threat_score(conn: &Connection) -> u8 {
 
     for flag in &conn.threat_flags {
         match flag.as_str() {
+            "vt-malicious" => score += 30,
             "unknown-process" => score += 25,
             "young-domain" => score += 20,
             "data-exfil-pattern" => score += 20,

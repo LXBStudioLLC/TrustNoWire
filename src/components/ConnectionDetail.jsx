@@ -204,6 +204,7 @@ export default function ConnectionDetail({ conn, theme, onClose, trusted, onTrus
           <div style={{ padding: "8px 10px", borderRadius: 3, border: `1px solid ${theme.warning}20`, background: `${theme.warning}04` }}>
             <div style={{ fontSize: 9, letterSpacing: 2, color: theme.warning, marginBottom: 5 }}>{"\u26A1"} WHY THIS IS FLAGGED</div>
             <div style={{ fontSize: 11, color: theme.text, lineHeight: 1.6 }}>
+              {conn.flags.includes("vt-malicious") && <div>&bull; <b style={{ color: theme.danger }}>VirusTotal</b> flagged this binary as malicious ({conn.vtDetections}/{conn.vtTotal} engines)</div>}
               {c?.trust === "low" && <div>&bull; Destination in <b style={{ color: theme.danger }}>{c.name}</b> — high-risk jurisdiction</div>}
               {conn.flags.includes("young-domain") && <div>&bull; Domain only <b style={{ color: theme.danger }}>{conn.domainAge}</b> old — throwaway infrastructure</div>}
               {conn.flags.includes("unknown-process") && <div>&bull; <b style={{ color: theme.danger }}>{conn.process}</b> not recognized and unsigned/unverified</div>}

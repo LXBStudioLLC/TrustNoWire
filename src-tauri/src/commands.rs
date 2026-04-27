@@ -503,6 +503,20 @@ pub fn refresh_connections(state: &AppState) {
         *state.vt_hash_cache.lock().unwrap() = hash_cache;
     }
 
+    // Recompute threat score for any connection VT flagged as malicious.
+    // The first compute_threat_score pass (above) ran before VT results
+    // were available, so without this pass a malicious VT verdict
+    // wouldn't lift the score above the 30 threshold or reorder the
+    // threats list.
+    for conn in &mut new_conns {
+        if conn.vt_status == "malicious"
+            && !conn.threat_flags.iter().any(|f| f == "vt-malicious")
+        {
+            conn.threat_flags.push("vt-malicious".to_string());
+            conn.threat_score = analysis::threat::compute_threat_score(conn);
+        }
+    }
+
     // Evict traffic-counter entries for connections no longer in the OS
     // table. Keeping them around would leak memory across long sessions
     // and let the capture thread accumulate bytes for connections the

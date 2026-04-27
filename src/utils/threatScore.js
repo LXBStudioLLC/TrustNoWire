@@ -1,6 +1,7 @@
 import { COUNTRIES } from "./countries";
 
 export const FLAG_LABELS = {
+  "vt-malicious": { label: "VT MALICIOUS", color: "danger", icon: "\u{1F9A0}" },
   "unknown-process": { label: "UNKNOWN BINARY", color: "danger", icon: "\u26D4" },
   "high-outbound": { label: "HIGH OUTBOUND", color: "warning", icon: "\u{1F4E4}" },
   "non-standard-port": { label: "ODD PORT", color: "warning", icon: "\u{1F50C}" },
@@ -17,6 +18,7 @@ export const getThreatScore = (conn) => {
   const ct = COUNTRIES[conn.country];
   if (ct?.trust === "low") s += 30;
   if (ct?.trust === "med") s += 10;
+  if (conn.flags.includes("vt-malicious")) s += 30;
   if (conn.flags.includes("unknown-process")) s += 25;
   if (conn.flags.includes("young-domain")) s += 20;
   if (conn.flags.includes("high-outbound")) s += 10;
