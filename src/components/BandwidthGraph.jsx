@@ -13,8 +13,8 @@ export default function BandwidthGraph({ theme, displayMode, bandwidthHistory })
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    const w = canvas.width = canvas.offsetWidth * 2;
-    const h = canvas.height = canvas.offsetHeight * 2;
+    canvas.width = canvas.offsetWidth * 2;
+    canvas.height = canvas.offsetHeight * 2;
     ctx.scale(2, 2);
     const dw = canvas.offsetWidth, dh = canvas.offsetHeight;
     ctx.clearRect(0, 0, dw, dh);

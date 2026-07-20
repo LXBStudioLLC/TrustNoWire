@@ -2,10 +2,10 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { COUNTRIES } from "../utils/countries";
 import { formatBytes } from "../utils/formatBytes";
-import { getThreatScore, FLAG_LABELS } from "../utils/threatScore";
+import { FLAG_LABELS } from "../utils/threatScore";
 
 export default function ConnectionDetail({ conn, theme, onClose, trusted, onTrustProcess }) {
-  const threat = getThreatScore(conn);
+  const threat = conn.threatScore ?? 0;
   const [vtScanning, setVtScanning] = useState(false);
   const [vtLocal, setVtLocal] = useState(null);
 

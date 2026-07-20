@@ -2,6 +2,45 @@
 
 All notable changes to TrustNoWire are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] — 2026-07-20
+
+The "every connection" release: UDP and IPv6 land, DNS queries get real process attribution, and the UI goes event-driven. No breaking changes; existing installs upgrade in place.
+
+### Added
+
+- **UDP connection rows.** UDP flows observed on the wire now appear in the connection table, attributed to their owning process via `GetExtendedUdpTable` (IPv4 + IPv6). Rows show while the owning socket is open; QUIC (UDP/443) and DNS (UDP/53) get their own protocol labels.
+- **IPv6 TCP connections.** The OS-table query now also reads the IPv6 TCP table — v6 connections were previously invisible in the list.
+- **DNS process attribution.** Each DNS log entry now shows which process issued the query, matched per-packet through the query's ephemeral source port. The "process" column no longer reads "—".
+- **Windows toast notifications.** The Settings toggle is now wired: a toast fires when a new high-severity threat (score ≥ 60) appears. Processes you've marked trusted are suppressed, and each process+destination pair only notifies once.
+- **CSV / JSON export.** Settings → Export writes the current connection table and DNS log to your Downloads folder.
+- **Promiscuous-capture toggle.** Packet capture now defaults to non-promiscuous — it sees only this machine's traffic. Shared-segment capture (other devices' traffic on open Wi-Fi) is an explicit opt-in with a disclosure, matching how geo lookup and VirusTotal already work.
+- **Single-instance guard.** Launching a second copy now focuses the existing window instead of fighting over the capture handle.
+
+### Changed
+
+- **Event-driven UI.** The backend pushes connection, DNS, and bandwidth updates to the frontend; the three per-second polling loops are gone. While minimized to tray the UI skips rendering entirely and resyncs on restore.
+- **Reverse DNS moved off the refresh thread.** Hostname lookups run on a dedicated worker; a slow DNS server can no longer stall connection refreshes (previously up to 30 s of frozen data).
+- **Threat-flag pills for outbound ratio are now mutually exclusive.** Above 10× outbound/inbound, `ODD RATIO` (worth 15) replaces `HIGH OUTBOUND` (worth 10) instead of stacking with it — one pill, same net score, monotonic in the ratio.
+- **Standard-port list expanded** with common UDP service ports (DHCP, NTP, NetBIOS, SSDP, LLMNR, IKE/IPsec, STUN) so everyday Windows chatter doesn't trip the odd-port flag.
+- **DNS log capacity raised** from 500 to 5,000 entries (bounded ring buffer).
+- **Threat score has a single authority.** The frontend's fallback scorer (which could disagree with the backend, most visibly in the detail panel) is removed; every component reads the Rust-computed score.
+
+### Fixed
+
+- **VLAN-tagged frames are no longer dropped.** 802.1Q (and QinQ) tags are unwrapped, so tagged corporate/managed networks get bandwidth and DNS visibility.
+- **IPv6 packets with extension headers now parse.** The extension-header chain (Hop-by-Hop, Routing, Fragment, Destination Options, AH) is walked to the transport layer; previously any such packet was invisible.
+- **Non-TCP/UDP traffic counts toward bandwidth.** ICMP, ICMPv6 (Router Advertisements etc.), and other IP protocols were silently excluded from the IN/OUT totals.
+- **Malformed IPv4 packets with an illegal header length (IHL < 20) are rejected** instead of being misparsed.
+- **Geo lookups skip non-routable destinations** (multicast, broadcast, link-local), so UDP flows to mDNS/SSDP no longer burn rate-limited ipinfo.io queries.
+- **DNS log entry IDs can no longer collide** when two responses for the same domain arrive in the same millisecond (A + AAAA back-to-back caused React key warnings).
+- **Adapter names are validated** against the OS adapter list before a capture starts.
+- **First bandwidth sample no longer spikes.** The graph baseline initializes from the first reading instead of zero, so launching mid-session doesn't draw everything-captured-so-far as one burst.
+
+### Internal / Plumbing
+
+- Packet parsers (IHL validation, VLAN unwrap, IPv6 extension-header walk) are now covered by unit tests, alongside the existing threat-scoring tests (9 total).
+- ESLint now ignores `src-tauri` build output; the source tree lints clean.
+
 ## [1.0.1] — 2026-04-27
 
 A security-and-correctness pass driven by an end-to-end audit. No breaking changes; no removed features. Existing installs upgrade in place.

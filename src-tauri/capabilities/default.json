@@ -17,6 +17,7 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-show",
     "core:window:allow-hide",
+    "notification:default",
     {
       "identifier": "shell:allow-open",
       "allow": [

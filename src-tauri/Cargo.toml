@@ -1,6 +1,6 @@
 [package]
 name = "trustnowire"
-version = "1.0.1"
+version = "1.1.0"
 description = "Network monitoring and threat detection for Windows"
 authors = ["LXB Studio LLC"]
 license = "BSL-1.1"
@@ -27,6 +27,8 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-store = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

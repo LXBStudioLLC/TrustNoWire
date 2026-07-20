@@ -37,12 +37,3 @@ pub struct Connection {
     pub vt_detections: u32,
     pub vt_total: u32,
 }
-
-impl Connection {
-    pub fn connection_key(&self) -> String {
-        format!(
-            "{}:{}->{}:{}/{}",
-            self.local_ip, self.local_port, self.remote_ip, self.remote_port, self.protocol
-        )
-    }
-}

@@ -6,7 +6,7 @@ import logo from "../assets/logo-24.png";
 const VIRTUAL_KEYWORDS = ["wan miniport", "loopback", "pseudo", "teredo", "isatap", "6to4"];
 const isVirtual = (desc) => VIRTUAL_KEYWORDS.some(kw => (desc || "").toLowerCase().includes(kw));
 
-export default function SettingsDrawer({ theme, themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled, onClose }) {
+export default function SettingsDrawer({ theme, themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled, promiscEnabled, setPromiscEnabled, onClose }) {
   const [adapters, setAdapters] = useState([]);
   const [selectedAdapter, setSelectedAdapter] = useState(() =>
     localStorage.getItem("tnw-adapter") || ""
@@ -16,6 +16,7 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
   const [vtApiKey, setVtApiKey] = useState("");
   const [vtKeyStatus, setVtKeyStatus] = useState("");
   const [haveVtKey, setHaveVtKey] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
 
   const selectAdapter = (name) => {
     setSelectedAdapter(name);
@@ -57,7 +58,7 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
   const handleStartCapture = async () => {
     if (!selectedAdapter) return;
     try {
-      const msg = await invoke("start_capture", { adapter: selectedAdapter });
+      const msg = await invoke("start_capture", { adapter: selectedAdapter, promisc: !!promiscEnabled });
       setCapturing(true);
       setCaptureStatus(msg);
       setTimeout(() => setCaptureStatus(""), 3000);
@@ -224,7 +225,7 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
             >
               <div>
                 <div style={{ fontSize: 12, color: theme.textBright, fontWeight: 600 }}>Windows Notifications</div>
-                <div style={{ fontSize: 10, color: theme.textDim }}>Show Windows toast alerts on new threats</div>
+                <div style={{ fontSize: 10, color: theme.textDim }}>Toast alert when a new high-severity threat (score ≥ 60) appears</div>
               </div>
               <div style={{
                 width: 32, height: 16, borderRadius: 8, position: "relative",
@@ -482,6 +483,85 @@ export default function SettingsDrawer({ theme, themeName, setThemeName, display
                 }} />
               </div>
             </div>
+
+            {/* Promiscuous mode — opt-in, affects what the capture sees on shared networks */}
+            <div
+              onClick={() => setPromiscEnabled(!promiscEnabled)}
+              style={{
+                padding: "7px 10px", borderRadius: 3, cursor: "pointer",
+                border: `1px solid ${promiscEnabled ? theme.warning + "50" : theme.borderDim}`,
+                background: promiscEnabled ? `${theme.warning}08` : theme.primaryGhost,
+                display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8,
+              }}
+            >
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, color: theme.textBright, fontWeight: 600 }}>Promiscuous capture</div>
+                <div style={{ fontSize: 10, color: theme.textDim, lineHeight: 1.4, marginTop: 2 }}>
+                  Off (default): capture sees only this machine's traffic. On: the adapter also captures traffic from other devices on the same network segment (shared Wi-Fi) — their DNS queries and bandwidth show up in your logs. Takes effect on the next capture start.
+                </div>
+              </div>
+              <div style={{
+                width: 32, height: 16, borderRadius: 8, position: "relative", flexShrink: 0,
+                background: promiscEnabled ? `${theme.warning}30` : `${theme.text}10`,
+                border: `1px solid ${promiscEnabled ? theme.warning + "50" : theme.textDim}`,
+                transition: "all 0.2s",
+              }}>
+                <div style={{
+                  width: 10, height: 10, borderRadius: "50%", position: "absolute", top: 2,
+                  left: promiscEnabled ? 18 : 3,
+                  background: promiscEnabled ? theme.warning : theme.textDim,
+                  transition: "all 0.2s",
+                  boxShadow: promiscEnabled ? `0 0 6px ${theme.warning}` : "none",
+                }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Export */}
+        <div>
+          <div style={{ fontSize: 10, letterSpacing: 2, color: theme.textDim, marginBottom: 8 }}>EXPORT</div>
+          <div style={{
+            padding: "7px 10px", borderRadius: 3,
+            border: `1px solid ${theme.borderDim}`, background: theme.primaryGhost,
+          }}>
+            <div style={{ fontSize: 12, color: theme.textBright, fontWeight: 600, marginBottom: 2 }}>
+              Save a snapshot
+            </div>
+            <div style={{ fontSize: 10, color: theme.textDim, marginBottom: 6 }}>
+              Writes the current connection table and DNS log to your Downloads folder.
+            </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {["csv", "json"].map(fmt => (
+                <button
+                  key={fmt}
+                  onClick={async () => {
+                    try {
+                      const msg = await invoke("export_data", { format: fmt });
+                      setExportStatus(msg);
+                    } catch (e) {
+                      setExportStatus(typeof e === "string" ? e : "Export failed");
+                    }
+                    setTimeout(() => setExportStatus(""), 6000);
+                  }}
+                  style={{
+                    padding: "4px 12px", borderRadius: 3, cursor: "pointer",
+                    fontFamily: "inherit", fontSize: 10, fontWeight: 700, letterSpacing: 1,
+                    border: `1px solid ${theme.primary}50`,
+                    background: `${theme.primary}15`,
+                    color: theme.primary,
+                    transition: "all 0.2s",
+                  }}
+                >
+                  {fmt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            {exportStatus && (
+              <div style={{ fontSize: 9, color: theme.success, marginTop: 4 }}>
+                {exportStatus}
+              </div>
+            )}
           </div>
         </div>
       </div>

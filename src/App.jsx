@@ -4,7 +4,6 @@ import { availableMonitors } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { THEMES } from "./themes";
-import { getThreatScore } from "./utils/threatScore";
 import { useSettings } from "./hooks/useSettings";
 import { useBandwidth } from "./hooks/useBandwidth";
 import { useConnections } from "./hooks/useConnections";
@@ -29,7 +28,7 @@ import ScanLine from "./components/ScanLine";
 import CornerAccents from "./components/CornerAccents";
 
 export default function App() {
-  const { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled } = useSettings();
+  const { themeName, setThemeName, displayMode, setDisplayMode, opacity, setOpacity, alwaysOnTop, setAlwaysOnTop, notifications, setNotifications, geoEnabled, setGeoEnabled, promiscEnabled, setPromiscEnabled } = useSettings();
   const [activeTab, setActiveTab] = useState("connections");
   const [selectedConn, setSelectedConn] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -82,7 +81,10 @@ export default function App() {
         let adapter = adapters.find(a => a.name === saved);
         if (!adapter) adapter = adapters.find(a => !isVirtual(a.description)) || adapters[0];
 
-        await invoke("start_capture", { adapter: adapter.name });
+        await invoke("start_capture", {
+          adapter: adapter.name,
+          promisc: localStorage.getItem("tnw-promisc") === "true",
+        });
         localStorage.setItem("tnw-adapter", adapter.name);
       } catch (e) {
         console.warn("Auto-start capture failed:", e);
@@ -91,10 +93,9 @@ export default function App() {
   }, []);
 
   const threats = connections.filter(c =>
-    !trustedProcesses.has((c.process || "").toLowerCase()) && (c.threatScore ?? getThreatScore(c)) >= 30
+    !trustedProcesses.has((c.process || "").toLowerCase()) && (c.threatScore ?? 0) >= 30
   );
   const threatCount = threats.length;
-  const latestThreat = threats[0] || null;
 
   // System clock
   useEffect(() => {
@@ -102,13 +103,14 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
-  // Flash alert border when threats are detected
+  // Flash alert border when threats are detected. The flash is kicked off
+  // a frame later so the effect body doesn't set state synchronously
+  // (react-hooks/set-state-in-effect).
   useEffect(() => {
-    if (threatCount > 0) {
-      setAlertFlash(true);
-      const t = setTimeout(() => setAlertFlash(false), 1200);
-      return () => clearTimeout(t);
-    }
+    if (threatCount === 0) return;
+    const raf = requestAnimationFrame(() => setAlertFlash(true));
+    const t = setTimeout(() => setAlertFlash(false), 1200);
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); };
   }, [threatCount]);
 
   // Resize window based on display mode, widget state, and settings visibility
@@ -173,6 +175,21 @@ export default function App() {
     });
   }, [geoEnabled]);
 
+  // Sync notification toggle to backend (toasts fire from the refresh thread)
+  useEffect(() => {
+    invoke("set_notifications_enabled", { enabled: !!notifications }).catch(e => {
+      console.warn("set_notifications_enabled failed:", e);
+    });
+  }, [notifications]);
+
+  // Mirror the trusted-process list so backend toasts suppress the same
+  // processes the Threats tab does
+  useEffect(() => {
+    invoke("set_trusted_processes", { processes: [...trustedProcesses] }).catch(e => {
+      console.warn("set_trusted_processes failed:", e);
+    });
+  }, [trustedProcesses]);
+
   const totalIn = bwTotals.in;
   const totalOut = bwTotals.out;
   const procCount = new Set(connections.map(c => c.process)).size;
@@ -207,6 +224,8 @@ export default function App() {
             setNotifications={setNotifications}
             geoEnabled={geoEnabled}
             setGeoEnabled={setGeoEnabled}
+            promiscEnabled={promiscEnabled}
+            setPromiscEnabled={setPromiscEnabled}
             onClose={() => setShowSettings(false)}
           />
         )}
@@ -259,6 +278,8 @@ export default function App() {
           setNotifications={setNotifications}
           geoEnabled={geoEnabled}
           setGeoEnabled={setGeoEnabled}
+          promiscEnabled={promiscEnabled}
+          setPromiscEnabled={setPromiscEnabled}
           onClose={() => setShowSettings(false)}
         />
       )}
@@ -360,7 +381,7 @@ export default function App() {
           <span style={{ fontSize: 9, letterSpacing: 1.5, color: `${theme.success}88` }}>TRUST NO WIRE</span>
         </div>
         <span style={{ fontSize: 9, letterSpacing: 1, color: theme.textDim }}>
-          TNW v1.0 &bull; {displayMode.toUpperCase()} &bull;{" "}
+          TNW v1.1 &bull; {displayMode.toUpperCase()} &bull;{" "}
           <span
             onClick={() => open("https://lxb-studio.com")}
             style={{ color: theme.primary, cursor: "pointer", letterSpacing: 1 }}

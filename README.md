@@ -37,14 +37,17 @@ This source code is public so you can verify exactly what it does on your machin
 
 ## Features
 
-- **Live Connection Table** -- Every active TCP connection (IPv4) with process name, remote IP, port, country (when geo enabled), and Authenticode signature verification. UDP and IPv6 connection tables are planned for v1.1.
-- **Packet Capture** -- Real-time bandwidth monitoring via Npcap (IPv4 and IPv6, TCP and UDP). Per-connection byte counters are decoupled from the display so refresh cycles don't drop in-flight increments. Live sparkline graph in the header.
-- **DNS Logging** -- Captures DNS queries and responses (UDP/53) parsed off the wire, with response IPs and TTLs. Domain → IP cache is bounded (LRU, 10k entries) so long sessions don't leak memory.
+- **Live Connection Table** -- Every active TCP connection (IPv4 **and** IPv6) plus observed UDP flows (attributed to their owning process via the OS UDP socket table), with process name, remote IP, port, country (when geo enabled), and Authenticode signature verification. QUIC (UDP/443) and DNS (UDP/53) flows get their own protocol labels.
+- **Packet Capture** -- Real-time bandwidth monitoring via Npcap (IPv4 and IPv6, all IP protocols — ICMP and friends count too). 802.1Q VLAN-tagged frames are unwrapped; IPv6 extension headers are walked. Per-connection byte counters are decoupled from the display so refresh cycles don't drop in-flight increments. Live sparkline graph in the header. Promiscuous mode is **off by default** (opt-in via Settings).
+- **DNS Logging** -- Captures DNS queries and responses (UDP/53) parsed off the wire, with response IPs, TTLs, and **per-query process attribution** (matched through the query's source port). Domain → IP cache is bounded (LRU, 10k entries); the visible log keeps the last 5,000 queries.
 - **Threat Scoring** -- 0-100 risk score per connection, factoring process trust (Authenticode signer, known-binary allowlist, safe-pairing rules), traffic ratios, port standardness, and hosting-provider reputation keywords.
 - **VirusTotal Integration (opt-in)** -- Paste an API key in Settings to enable. Auto-scans the **binary file** (SHA256) of any connection scoring ≥ 30 against VirusTotal's file-reputation database; right-click any connection for an on-demand scan. The API key persists across restarts in `%APPDATA%/com.trustnowire.app/secrets.json` and can be cleared from Settings.
 - **Geo Enrichment (opt-in)** -- Disabled by default. Toggle it on in Settings → Capture Engine to look up country, organization, and ASN for each remote IP via [ipinfo.io](https://ipinfo.io) over HTTPS. A 30-day rolling rate limiter caps lookups at 49,000 (free-tier safe) and pauses for an hour if reached.
+- **Windows Toast Notifications** -- Optional toast alert when a new high-severity threat (score ≥ 60) appears; trusted processes are suppressed and each process+destination only notifies once
+- **CSV / JSON Export** -- One click in Settings writes the current connection table and DNS log to your Downloads folder
 - **Widget Mode** -- Win7-gadget-style micro dashboard (200x290) showing live stats, bandwidth graph, and top threats at a glance
-- **System Tray** -- Minimize to tray with tooltip, left-click restore, right-click menu
+- **System Tray** -- Minimize to tray with tooltip, left-click restore, right-click menu. While hidden, the UI pauses rendering entirely (the backend keeps monitoring).
+- **Single Instance** -- Launching a second copy focuses the existing window instead of fighting over the capture handle
 - **5 Themes** -- Iron Man, Stealth, Cyberpunk, Light, Matrix
 - **3 Display Modes** -- Compact, Normal, Expanded
 - **Frameless Transparent Window** -- Custom title bar, draggable, always-on-top option
@@ -105,7 +108,7 @@ Disabled by default. To enable: Settings → Capture Engine → toggle "Enable g
 
 ### MaxMind GeoIP (Offline alternative — feature-gated)
 
-If you'd rather not transmit IPs to ipinfo.io at all, MaxMind's offline databases work as a drop-in replacement (the `geoip` Cargo feature flag is reserved for this; full wiring is on the v1.1 roadmap):
+If you'd rather not transmit IPs to ipinfo.io at all, MaxMind's offline databases work as a drop-in replacement (the `geoip` Cargo feature flag is reserved for this; full wiring is on the roadmap):
 
 1. Download GeoLite2-City.mmdb and GeoLite2-ASN.mmdb from [MaxMind](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data)
 2. Place them in the app data directory
@@ -115,11 +118,11 @@ If you'd rather not transmit IPs to ipinfo.io at all, MaxMind's offline database
 
 TrustNoWire is built on the premise that you should know exactly what your network monitor does with your data. Here's the full picture.
 
-### Network capture (Npcap, promiscuous mode)
+### Network capture (Npcap)
 
-The packet-capture engine opens the selected adapter in promiscuous mode. On a shared/Wi-Fi network this means the capture sees traffic destined for *any* device on the same broadcast domain — not just yours. DNS queries from a roommate's laptop on the same Wi-Fi can show up in the DNS log; their bandwidth contributes to the IN/OUT totals. On a switched/wired network this caveat doesn't apply (switches don't forward traffic to ports it isn't destined for).
+By default the capture engine opens the selected adapter in **non-promiscuous** mode: it sees only traffic to and from this machine. Promiscuous mode is an opt-in toggle in Settings → Capture Engine. When you enable it on a shared/Wi-Fi network, the capture also sees traffic destined for *other* devices on the same broadcast domain — DNS queries from a roommate's laptop can show up in the DNS log, and their bandwidth contributes to the IN/OUT totals. The toggle says exactly that before you flip it. On a switched/wired network the distinction rarely matters (switches don't forward traffic to ports it isn't destined for).
 
-Captured DNS data lives **in memory only**: a bounded LRU map (≤ 10,000 IP→hostname entries) plus a recent-queries log (≤ 500 entries). Nothing is written to disk and nothing is transmitted off the machine.
+Captured DNS data lives **in memory only**: a bounded LRU map (≤ 10,000 IP→hostname entries) plus a recent-queries log (≤ 5,000 entries). Nothing is written to disk unless you explicitly use the Export button (which writes to your own Downloads folder), and nothing is transmitted off the machine.
 
 ### Geo enrichment (opt-in, HTTPS)
 
@@ -141,26 +144,29 @@ The two opt-in network calls are the only routes any data leaves your machine. V
 
 ```
 src-tauri/src/
-  analysis/     -- DNS parsing, process resolution (sysinfo + WMI fallback),
-                   threat scoring. tls.rs is a stub (JA3 fingerprinting on the
-                   v1.1 roadmap).
-  capture/      -- Npcap packet capture (IPv4 + IPv6, TCP + UDP). diff.rs queries
-                   the OS connection table (TCP/IPv4 only today; UDP and IPv6
-                   tables on the v1.1 roadmap). etw.rs is a stub.
+  analysis/     -- DNS parsing (with per-query process attribution), process
+                   resolution (sysinfo + WMI fallback), threat scoring.
+                   tls.rs is a stub (JA3 fingerprinting on the roadmap).
+  capture/      -- Npcap packet capture (IPv4 + IPv6, VLAN unwrap, IPv6
+                   extension headers). diff.rs queries the OS tables: TCP
+                   (IPv4 + IPv6) plus the UDP socket table used for process
+                   attribution and UDP row synthesis. etw.rs is a stub.
   intel/        -- GeoIP via ipinfo.io HTTPS, VirusTotal v3 client. asn.rs and
                    reputation.rs are stubs (offline ASN + IP reputation feeds
-                   on the v1.1 roadmap).
+                   on the roadmap).
   models/       -- Connection, DnsEntry, ProcessInfo data structures
-  commands.rs   -- Tauri IPC command handlers
+  commands.rs   -- Tauri IPC command handlers, export, refresh pipeline
   state.rs      -- Shared application state (atomic counters, LRU caches,
                    connection table, traffic counters decoupled from display)
-  lib.rs        -- App setup, system tray, persistent-store init,
-                   refresh-thread bootstrap
+  lib.rs        -- App setup, system tray, persistent-store init, event push,
+                   reverse-DNS worker, toast notifications, refresh-thread
+                   bootstrap
 
 src/
   components/   -- React UI components (Header, ConnectionList, ThreatLog, etc.)
-  hooks/        -- Data polling hooks (useConnections, useBandwidth, useDns)
-  utils/        -- Threat scoring, byte formatting, country codes
+  hooks/        -- Event-subscription hooks (useConnections, useBandwidth,
+                   useDns) — backend pushes updates; no polling loops
+  utils/        -- Threat flag labels, byte formatting, country codes
   themes/       -- 5 color themes
 ```
 

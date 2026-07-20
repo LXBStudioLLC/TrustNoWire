@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-shell";
 import { formatBytes } from "../utils/formatBytes";
@@ -13,7 +13,7 @@ const formatRate = (bytesPerSec) => {
 };
 
 export default function WidgetMode({
-  theme, threatCount, threats, alertFlash,
+  theme, threatCount, threats,
   connections, totalIn, totalOut, procCount, countryCount,
   bandwidthHistory,
   onExpand, onSettingsClick,
@@ -22,7 +22,7 @@ export default function WidgetMode({
   const statusColor = hasThreats ? theme.danger : theme.success;
   const connCount = connections?.length || 0;
   const topThreats = (threats || []).slice(0, 3);
-  const history = bandwidthHistory || [];
+  const history = useMemo(() => bandwidthHistory || [], [bandwidthHistory]);
 
   // Current throughput from latest data point
   const last = history[history.length - 1];
@@ -35,8 +35,8 @@ export default function WidgetMode({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    const w = canvas.width = canvas.offsetWidth * 2;
-    const h = canvas.height = canvas.offsetHeight * 2;
+    canvas.width = canvas.offsetWidth * 2;
+    canvas.height = canvas.offsetHeight * 2;
     ctx.scale(2, 2);
     const dw = canvas.offsetWidth, dh = canvas.offsetHeight;
     ctx.clearRect(0, 0, dw, dh);

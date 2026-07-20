@@ -1,11 +1,16 @@
-use crate::models::connection::Connection;
 use crate::models::dns_entry::DnsEntry;
 use lru::LruCache;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Monotonic tiebreaker: two responses for the same domain in the same
+// millisecond (A + AAAA arriving back-to-back) would otherwise collide on
+// id and trigger React key warnings.
+static DNS_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub fn parse_dns_packet(
     udp_payload: &[u8],
     dns_map: &mut LruCache<String, String>,
-    connections: &[Connection],
+    attribution: Option<(String, u32)>,
 ) -> Option<DnsEntry> {
     let packet = dns_parser::Packet::parse(udp_payload).ok()?;
 
@@ -37,20 +42,20 @@ pub fn parse_dns_packet(
     let primary_ip = response_ips.first().cloned().unwrap_or_default();
     let ttl = packet.answers.first().map(|a| a.ttl);
 
-    // Process attribution: search the OS connection table for any UDP/53
-    // connection. Until GetExtendedUdpTable support lands (deferred to
-    // v1.1), state.connections has no UDP entries and this will always
-    // fall through to "—" / 0 — current display behavior is unchanged.
-    // The plumbing is in place so attribution begins working
-    // automatically once UDP table queries are added.
-    let (proc_name, pid) = connections
-        .iter()
-        .find(|c| c.protocol == "UDP" && (c.remote_port == 53 || c.local_port == 53))
-        .map(|c| (c.process_name.clone(), c.pid))
-        .unwrap_or_else(|| ("\u{2014}".to_string(), 0));
+    // Process attribution is resolved by the caller (npcap.rs) from the
+    // packet's local ephemeral port via the GetExtendedUdpTable port→PID
+    // map — per-query accuracy, not a table-wide guess.
+    let (proc_name, pid) = attribution.unwrap_or_else(|| ("\u{2014}".to_string(), 0));
+
+    let seq = DNS_SEQ.fetch_add(1, Ordering::Relaxed);
 
     Some(DnsEntry {
-        id: format!("dns-{}-{}", chrono::Utc::now().timestamp_millis(), &domain),
+        id: format!(
+            "dns-{}-{}-{}",
+            chrono::Utc::now().timestamp_millis(),
+            seq,
+            &domain
+        ),
         timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
         query_domain: domain,
         record_type,

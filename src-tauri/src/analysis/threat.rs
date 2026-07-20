@@ -3,6 +3,10 @@ use crate::models::connection::Connection;
 
 const STANDARD_PORTS: &[u16] = &[
     80, 443, 8080, 8443, 53, 22, 21, 25, 110, 143, 587, 993, 995, 3389, 5353, 5228, 5229, 5230,
+    // Common UDP service ports — now that UDP flows appear as connection
+    // rows, everyday Windows chatter (DHCP, NTP, NetBIOS, SSDP, LLMNR,
+    // IKE/IPsec) shouldn't trip the odd-port flag.
+    67, 68, 123, 137, 138, 500, 1900, 3478, 4500, 5355,
 ];
 
 // Known process → expected org/ISP patterns
@@ -92,13 +96,14 @@ pub fn compute_threat_flags(conn: &Connection) -> Vec<String> {
     let verified_safe = is_safe_pairing(&conn.process_name, &conn.org, &conn.infra)
         || (has_valid_signature && signer_matches_org(&conn.signer, &conn.org, &conn.infra));
 
-    if !verified_safe {
-        if conn.bytes_out > 0 && conn.bytes_out > conn.bytes_in.saturating_mul(5) {
-            flags.push("high-outbound".to_string());
-        }
-
-        if conn.bytes_out > 0 && conn.bytes_out > conn.bytes_in.saturating_mul(10) {
+    // Mutually exclusive by design: above 10× the flag escalates from
+    // high-outbound to suspicious-ratio (worth more in the score map) —
+    // one pill in the UI, monotonic score in the underlying ratio.
+    if !verified_safe && conn.bytes_out > 0 {
+        if conn.bytes_out > conn.bytes_in.saturating_mul(10) {
             flags.push("suspicious-ratio".to_string());
+        } else if conn.bytes_out > conn.bytes_in.saturating_mul(5) {
+            flags.push("high-outbound".to_string());
         }
     }
 
@@ -128,11 +133,14 @@ pub fn compute_threat_score(conn: &Connection) -> u8 {
             "unknown-process" => score += 25,
             "young-domain" => score += 20,
             "data-exfil-pattern" => score += 20,
+            // suspicious-ratio replaces high-outbound above 10× (the two
+            // never co-fire), so it must outweigh it to keep the score
+            // monotonic in the outbound ratio.
+            "suspicious-ratio" => score += 15,
             "high-outbound" => score += 10,
             "non-standard-port" => score += 10,
             "vps-host" => score += 10,
             "new-cert" => score += 10,
-            "suspicious-ratio" => score += 5,
             _ => {}
         }
     }
@@ -221,15 +229,20 @@ mod tests {
     }
 
     #[test]
-    fn extreme_outbound_ratio_no_longer_double_counts() {
-        // Regression guard: a 100x outbound ratio used to add +5 (suspicious-
-        // ratio flag) PLUS +15 (the deleted block at threat.rs:139-143), for
-        // a total of 30 from traffic alone. Post-fix it should add only +5
-        // (suspicious-ratio) + +10 (high-outbound, since 100x also exceeds 5x)
-        // = 15 from traffic alone.
+    fn extreme_outbound_ratio_fires_one_flag_worth_fifteen() {
+        // Above 10x, suspicious-ratio (+15) fires INSTEAD of high-outbound
+        // (+10) — the two are mutually exclusive so the UI shows one pill,
+        // and the net score from traffic alone stays 15 (same as the old
+        // co-firing 10+5, minus the redundant labelling).
         let mut c = make_conn("chrome.exe", "RandomCo", "RandomCo", "\u{2014}", 443, 10, 1000);
         c.threat_flags = compute_threat_flags(&c);
         let s = compute_threat_score(&c);
         assert_eq!(s, 15, "expected 15, got {} (flags: {:?})", s, c.threat_flags);
+        assert!(c.threat_flags.iter().any(|f| f == "suspicious-ratio"));
+        assert!(
+            !c.threat_flags.iter().any(|f| f == "high-outbound"),
+            "high-outbound must not co-fire above 10x (flags: {:?})",
+            c.threat_flags
+        );
     }
 }

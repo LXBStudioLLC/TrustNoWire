@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getThreatScore } from "../utils/threatScore";
 import ConnectionRow from "./ConnectionRow";
 
 export default function ConnectionList({ connections, theme, displayMode, onSelectConn, trustedProcesses, onTrustProcess }) {
   const [contextMenu, setContextMenu] = useState(null);
 
-  const getScore = (c) => c.threatScore ?? getThreatScore(c);
+  const getScore = (c) => c.threatScore ?? 0;
 
   // Default sort: threats first (descending), then alphabetical by process name
   const sorted = [...connections].sort((a, b) => {

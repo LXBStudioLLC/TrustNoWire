@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatBytes } from "../utils/formatBytes";
-import { getThreatScore, FLAG_LABELS } from "../utils/threatScore";
+import { FLAG_LABELS } from "../utils/threatScore";
 import { COUNTRIES } from "../utils/countries";
 
 export default function ThreatLog({ threats, theme, displayMode, onSelectConn, onTrustProcess }) {
@@ -43,7 +43,7 @@ export default function ThreatLog({ threats, theme, displayMode, onSelectConn, o
         </span>
       </div>
       {threats.map((conn) => {
-        const threat = conn.threatScore ?? getThreatScore(conn);
+        const threat = conn.threatScore ?? 0;
         const c = COUNTRIES[conn.country];
         return (
           <div

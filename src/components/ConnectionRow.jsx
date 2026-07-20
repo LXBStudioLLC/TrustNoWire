@@ -1,10 +1,10 @@
 import { COUNTRIES } from "../utils/countries";
 import { formatBytes } from "../utils/formatBytes";
-import { getThreatScore, FLAG_LABELS } from "../utils/threatScore";
+import { FLAG_LABELS } from "../utils/threatScore";
 import ThreatMeter from "./ThreatMeter";
 
 export default function ConnectionRow({ conn, displayMode, theme, trusted, onClick, onContextMenu }) {
-  const threat = conn.threatScore ?? getThreatScore(conn);
+  const threat = conn.threatScore ?? 0;
   const c = COUNTRIES[conn.country];
   const isThreat = !trusted && threat >= 30;
   const hasTraffic = (conn.bytesIn || 0) > 0 || (conn.bytesOut || 0) > 0;
