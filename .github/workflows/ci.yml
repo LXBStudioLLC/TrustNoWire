@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    # Weekly advisory sweep (Mondays 09:00 UTC) — catches new RustSec
+    # advisories against the committed Cargo.lock without waiting for a push.
+    - cron: "0 9 * * 1"
+
+jobs:
+  frontend:
+    name: Frontend lint + build
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  backend:
+    name: Rust tests (Windows)
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # generate_context! embeds ../dist at compile time, so the frontend
+      # must be built before the Rust crate will compile.
+      - run: npm ci
+      - run: npm run build
+      # The pcap crate (a default feature) links against wpcap.lib from the
+      # Npcap SDK. build.rs looks for it at %USERPROFILE%\npcap-sdk\Lib\x64.
+      - name: Install Npcap SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://npcap.com/dist/npcap-sdk-1.13.zip" -OutFile "$env:TEMP\npcap-sdk.zip"
+          Expand-Archive "$env:TEMP\npcap-sdk.zip" -DestinationPath "$env:USERPROFILE\npcap-sdk"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  audit:
+    name: RustSec dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@cargo-audit
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit

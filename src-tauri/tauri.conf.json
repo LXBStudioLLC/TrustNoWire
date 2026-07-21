@@ -47,10 +47,8 @@
         "args": [
           "-NoProfile",
           "-ExecutionPolicy", "Bypass",
-          "-File", "C:\\Users\\stunt\\lxb-tools\\Sign-LxbFile.ps1",
-          "-FilePath", "%1",
-          "-ProductName", "TrustNoWire",
-          "-ProductUrl", "https://lxb-studio.com"
+          "-File", "scripts/sign.ps1",
+          "-FilePath", "%1"
         ]
       }
     }

@@ -80,7 +80,7 @@ The MSI installer, NSIS installer (.exe), and standalone executable will be in `
 
 > **Note:** use `npm run tauri build` (the canonical pipeline) for any release rebuild. Plain `cargo build --release` from `src-tauri/` does not always re-trigger the frontend embed step, which can produce a binary that loads `localhost:5173` instead of the bundled UI.
 
-**Code signing.** Official LXB Studio releases are signed via Azure Trusted Signing. The build is wired through `bundle.windows.signCommand` in `tauri.conf.json` to invoke `Sign-LxbFile.ps1`; if `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` are present in the build environment, the bundler signs the inner exe, the MSI, and the NSIS installer automatically. Without those env vars, the script no-ops gracefully and the build produces unsigned artifacts — fine for local testing.
+**Code signing.** Official LXB Studio releases are signed via Azure Trusted Signing. The build is wired through `bundle.windows.signCommand` in `tauri.conf.json`, which delegates to whatever script the `LXB_SIGN_SCRIPT` environment variable points at (passing `-FilePath`, `-ProductName`, and `-ProductUrl`). If the variable is unset — the normal case for contributors — the hook no-ops and the build produces unsigned artifacts, which is fine for local testing. On the release machine, `LXB_SIGN_SCRIPT` points at a signing wrapper that uses `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` to sign the inner exe, the MSI, and the NSIS installer automatically.
 
 ### Development
 
